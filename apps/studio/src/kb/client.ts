@@ -80,8 +80,9 @@ export function createKbClient(baseUrl = '', fetchImpl: Fetch = (...args) => fet
     })
 
   return {
-    search: async (input: z.input<typeof KbSearchInput>) =>
-      call(KbSearchOutput, '/v1/kb/search', post(KbSearchInput.parse(input))),
+    /** `signal` cancels the request, e.g. when the palette query changes before it answers. */
+    search: async (input: z.input<typeof KbSearchInput>, opts: { signal?: AbortSignal } = {}) =>
+      call(KbSearchOutput, '/v1/kb/search', { ...post(KbSearchInput.parse(input)), ...(opts.signal ? { signal: opts.signal } : {}) }),
     debugSearch: async (input: z.input<typeof DebugSearchRequest>) =>
       call(DebugSearchResponse, '/v1/kb/debug/search', post(DebugSearchRequest.parse(input))),
     readDocument: (id: string) => call(KbReadOutput, `/v1/kb/docs/${encodeURIComponent(id)}`),
@@ -90,7 +91,13 @@ export function createKbClient(baseUrl = '', fetchImpl: Fetch = (...args) => fet
       call(KbGraphResponse, `/v1/kb/graph/${encodeURIComponent(id)}?depth=${depth}`),
     hydrate: async (input: z.input<typeof KbContextInput>) =>
       call(KbContextOutput, '/v1/kb/hydrate', post(KbContextInput.parse(input))),
-    listProposals: () => call(KbProposalList, '/v1/kb/proposals'),
+    listProposals: (query: { status?: string; cursor?: string } = {}) => {
+      const params = new URLSearchParams()
+      if (query.status) params.set('status', query.status)
+      if (query.cursor) params.set('cursor', query.cursor)
+      const qs = params.toString()
+      return call(KbProposalList, `/v1/kb/proposals${qs ? `?${qs}` : ''}`)
+    },
     createProposal: async (input: z.input<typeof KbProposeUpdateInput>) =>
       call(KbProposeUpdateOutput, '/v1/kb/proposals', post(KbProposeUpdateInput.parse(input))),
     /** Draft routes, not in archway.kb.v1. See gaps.ts. */

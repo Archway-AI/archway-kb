@@ -6,8 +6,21 @@ import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirro
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint'
-import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags as t } from '@lezer/highlight'
 import type { LintDiagnostic } from '../kb/lint.ts'
+
+/** Token colors from the design tokens, so the editor follows light and dark with the page. */
+const highlight = HighlightStyle.define([
+  { tag: [t.heading, t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6], color: 'var(--ds-foreground)', fontWeight: '600' },
+  { tag: [t.link, t.url], color: 'var(--ds-accent)' },
+  { tag: [t.propertyName, t.definition(t.propertyName), t.atom], color: 'var(--ds-muted)' },
+  { tag: [t.monospace], fontFamily: 'var(--ds-font-mono)' },
+  { tag: [t.comment, t.meta, t.processingInstruction], color: 'var(--ds-dim)' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: t.strong, fontWeight: '600' },
+  { tag: t.strikethrough, textDecoration: 'line-through' },
+])
 
 const theme = EditorView.theme({
   '&': {
@@ -19,7 +32,7 @@ const theme = EditorView.theme({
     minHeight: '420px',
     maxHeight: '70vh',
   },
-  '&.cm-focused': { outline: '2px solid var(--ds-accent)', outlineOffset: '1px' },
+  '&.cm-focused': { outline: '2px solid var(--ds-focus, var(--ds-foreground))', outlineOffset: '2px' },
   '.cm-scroller': { fontFamily: 'var(--ds-font-mono)', fontSize: '13px', lineHeight: '1.6', overflow: 'auto' },
   '.cm-content': { caretColor: 'var(--ds-accent)', padding: '8px 0' },
   '.cm-cursor': { borderLeftColor: 'var(--ds-accent)' },
@@ -67,7 +80,7 @@ export function MarkdownEditor({
           history(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           markdown(),
-          syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+          syntaxHighlighting(highlight),
           EditorView.lineWrapping,
           lintGutter(),
           linter(

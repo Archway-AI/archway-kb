@@ -24,12 +24,17 @@
     }
   },
   "deepLinks": {
+    "home": "/",
+    "library": "/library",
+    "new": "/new",
+    "health": "/health",
+    "retrieval": "/retrieval",
     "reader": "/",
     "graph": "/graph",
     "proposals": "/proposals",
     "pods": "/pods",
-    "retrieval_debugger": "/debug",
-    "governance_bases": "/bases"
+    "retrieval_debugger": "/retrieval",
+    "governance_bases": "/health"
   },
   "pairedApps": []
 }

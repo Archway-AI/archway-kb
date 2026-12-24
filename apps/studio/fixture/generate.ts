@@ -99,7 +99,7 @@ const CANONICAL_EDGE_TO = /^\[\[[^\]]+\]\]$/
 const SHOWCASE: Array<Partial<Draft['meta']> & { pod: string; lane: 'law' | 'evidence'; path: string; title: string; topic: string }> = [
   { pod: 'archway', lane: 'law', path: 'policies/release-policy-v1.md', title: 'Release Policy v1', topic: 'release', type: 'policy', lifecycle: 'superseded', scope: 'company', clearance: 'general' },
   { pod: 'archway', lane: 'law', path: 'policies/release-policy-v2.md', title: 'Release Policy v2', topic: 'release', type: 'policy', lifecycle: 'active', scope: 'company', clearance: 'general' },
-  { pod: 'archway', lane: 'law', path: 'runbooks/deploy-checklist.md', title: 'Deploy Checklist', topic: 'deploy', type: 'runbook', lifecycle: 'active', scope: 'company', clearance: 'general' },
+  { pod: 'archway', lane: 'law', path: 'runbooks/deploy-checklist.md', title: 'Deploy Checklist', topic: 'deploy', type: 'runbook', lifecycle: 'active', scope: 'company', clearance: 'general', aliases: ['Ship checklist'] },
   { pod: 'archway', lane: 'evidence', path: 'reports/release-retro-2026-q4.md', title: 'Release Retro 2026 Q4', topic: 'release', type: 'report', lifecycle: 'active', scope: 'team:archway', clearance: 'confidential' },
   { pod: 'archway', lane: 'law', path: 'decisions/adr-release-freeze.md', title: 'ADR: Holiday Release Freeze', topic: 'release', type: 'decision', lifecycle: 'active', scope: 'company', clearance: 'general' },
   { pod: 'archway', lane: 'law', path: 'policies/release-exceptions.md', title: 'Release Policy Exceptions', topic: 'release', type: 'policy', lifecycle: 'active', scope: 'team:archway', clearance: 'restricted' },
@@ -164,7 +164,7 @@ export function generateFixture(seed = 20261223): Fixture {
   for (const s of SHOWCASE) {
     const pod = POD_SPECS.find((p) => p.slug === s.pod) ?? POD_SPECS[0]
     const d = add(pod, s.lane, s.path, s.title, s.topic, s.type ?? 'policy')
-    Object.assign(d.meta, { lifecycle: s.lifecycle, scope: s.scope, clearance: s.clearance, tldr: `${s.title}: the rules and evidence for shipping a release.` })
+    Object.assign(d.meta, { lifecycle: s.lifecycle, scope: s.scope, clearance: s.clearance, aliases: s.aliases ?? [], tldr: `${s.title}: the rules and evidence for shipping a release.` })
   }
 
   for (const pod of POD_SPECS) {

@@ -1,8 +1,7 @@
 'use client'
 
-import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useAsync, useDocIndex, useKb } from '../kb/context.tsx'
+import { StudioLink, useAsync, useBases, useDocIndex, useKb, useKbActions } from '../kb/context.tsx'
 import { loadEditorSource, type EditorSource } from '../kb/markdown.ts'
 import { lintMarkdown, type LintDiagnostic } from '../kb/lint.ts'
 import { uriFromSegments } from '../kb/paths.ts'
@@ -14,7 +13,6 @@ import { RenameDialog } from '../components/RenameDialog.tsx'
 import './editor.css'
 
 export function EditorScreen({ segments }: { segments: string[] }) {
-  const { href } = useKb()
   const uri = uriFromSegments(segments)
   const index = useDocIndex()
 
@@ -27,9 +25,9 @@ export function EditorScreen({ segments }: { segments: string[] }) {
       <div className="ks-page">
         <div className="ks-state" data-testid="editor-missing">
           <strong>No document at {uri ?? segments.join('/')}</strong>
-          <Link className="ks-btn" href={href('/')}>
+          <StudioLink className="ks-btn" href="/library">
             Back to the library
-          </Link>
+          </StudioLink>
         </div>
       </div>
     )
@@ -49,10 +47,10 @@ function EditorLoader(props: DocProps) {
 
 function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & { source: EditorSource }) {
   const initial = source.markdown
-  const { client, href } = useKb()
+  const actions = useKbActions()
   const index = useDocIndex()
   const knownUris = useMemo(() => (index.status === 'ready' ? index.data.knownUris : new Set<string>()), [index])
-  const bases = useAsync(() => client.listBases(), 'bases')
+  const bases = useBases()
   const podKinds = useMemo(() => (bases.status === 'ready' ? podKindsOf(bases.data.bases) : undefined), [bases])
   const lint = useCallback((text: string) => lintMarkdown(text, { selfUri: uri, knownUris, podKinds }), [uri, knownUris, podKinds])
 
@@ -79,7 +77,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
     setProposing(true)
     setProposalError(null)
     try {
-      const out = await client.createProposal({ target: id, proposed_markdown: text, rationale: rationale.trim() })
+      const out = await actions.createProposal({ target: id, proposed_markdown: text, rationale: rationale.trim() })
       setProposal({ id: out.proposal_id, status: out.status })
     } catch (e) {
       setProposalError(e instanceof Error ? e.message : String(e))
@@ -98,7 +96,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
         </div>
         <p className="ks-page__dek">
           Edits are never written directly. Propose an update and the engine applies it when it is accepted.{' '}
-          <Link href={href(`/doc/${segments.join('/')}`)}>Back to reader</Link>
+          <StudioLink href={`/doc/${segments.join('/')}`}>Back to reader</StudioLink>
         </p>
         {source.origin === 'composed' ? (
           <div className="ks-banner" role="status" data-testid="editor-source-composed">
@@ -114,7 +112,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
 
         <aside className="ks-editor__side">
           <section className="ks-card">
-            <h2 className="ks-card__title">Diagnostics</h2>
+            <h2 className="ks-section-label">Diagnostics</h2>
             <p className="ks-editor__status" data-testid="frontmatter-status" data-valid={frontmatter === 0}>
               {frontmatter === 0 ? 'Frontmatter valid (archway.kb.v1)' : `Frontmatter: ${frontmatter} problem${frontmatter === 1 ? '' : 's'}`}
             </p>
@@ -140,7 +138,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
           </section>
 
           <section className="ks-card">
-            <h2 className="ks-card__title">Propose update</h2>
+            <h2 className="ks-section-label">Propose update</h2>
             <label className="ks-editor__label" htmlFor="ks-rationale">
               Rationale (required)
             </label>

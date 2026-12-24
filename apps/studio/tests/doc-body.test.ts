@@ -5,7 +5,7 @@ import { DocBody } from '../src/components/DocBody.tsx'
 
 function render(body: string): string {
   const sections = [{ chunk_id: '019b4a2e-0000-7000-8000-000000000001', ord: 0, breadcrumb: 'Doc > Links', anchor: 'links', body }]
-  return renderToStaticMarkup(createElement(DocBody, { sections, title: 'Doc', tldr: '', knownUris: new Set<string>(), href: (p: string) => p }))
+  return renderToStaticMarkup(createElement(DocBody, { sections, title: 'Doc', tldr: '', knownUris: new Set<string>() }))
 }
 
 describe('DocBody links', () => {

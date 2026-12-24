@@ -1,19 +1,20 @@
 'use client'
 
-import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { z } from 'zod'
 import { DECLINE_CODES, type DeclineCode, type KbProposal, type ProposalDecision } from '@archwayai/kb-contract'
 import { Chip, type ChipTone } from '../components/Chips.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
 import { KbHttpError, type KbClient } from '../kb/client.ts'
-import { useAsync, useDocIndex, useKb } from '../kb/context.tsx'
+import { StudioLink, useAsync, useDocIndex, useKb, useKbActions, useProposals } from '../kb/context.tsx'
+import { UnderlineTabs } from '../components/UnderlineTabs.tsx'
 import { diffLines, diffStats, hunkHeader, splitLines, unifiedHunks, type Hunk } from '../kb/diff.ts'
 import { loadEditorSource } from '../kb/markdown.ts'
 import { uriSegments } from '../kb/paths.ts'
 import './proposals.css'
 
-export type Proposal = z.infer<typeof KbProposal>
+export type { Proposal } from '../kb/proposal-pages.ts'
+type Proposal = z.infer<typeof KbProposal>
 type Status = Proposal['status']
 type Decision = z.input<typeof ProposalDecision>
 
@@ -204,72 +205,70 @@ export function DecisionPanel({ busy, onDecide }: { busy: boolean; onDecide: (de
 }
 
 export function ProposalsScreen() {
-  const { client } = useKb()
   const index = useDocIndex()
-  const [loaded, setLoaded] = useState<{ proposals: Proposal[] } | { error: Error } | null>(null)
+  const res = useProposals()
+  const actions = useKbActions()
   const [tab, setTab] = useState<ProposalTab>('open')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [moreError, setMoreError] = useState<string | null>(null)
 
-  const refresh = useCallback(
-    () =>
-      client.listProposals().then(
-        (r) => setLoaded({ proposals: r.proposals }),
-        (e: unknown) => setLoaded((prev) => (prev && 'proposals' in prev ? prev : { error: e instanceof Error ? e : new Error(String(e)) })),
-      ),
-    [client],
-  )
-  useEffect(() => {
-    refresh()
-  }, [refresh])
-
-  const proposals = useMemo(() => (loaded && 'proposals' in loaded ? loaded.proposals : []), [loaded])
+  const proposals = useMemo(() => (res.status === 'ready' ? res.data.proposals : []), [res])
   const counts = useMemo(() => countByStatus(proposals), [proposals])
   const shown = useMemo(() => filterByStatus(proposals, tab), [proposals, tab])
   const uriOf = (id: string) => (index.status === 'ready' ? index.data.byId.get(id)?.uri : undefined)
 
-  if (!loaded) return <Loading label="Loading proposals…" />
-  if ('error' in loaded)
-    return (
-      <ErrorState
-        error={loaded.error}
-        onRetry={() => {
-          setLoaded(null)
-          refresh()
-        }}
-      />
-    )
+  if (res.status === 'loading') return <Loading label="Loading proposals…" />
+  if (res.status === 'error') return <ErrorState error={res.error} onRetry={res.reload} />
 
   const selected = proposals.find((p) => p.id === selectedId) ?? shown[0]
+  const more = res.data.nextCursor !== null
+  const loadMore = async () => {
+    setLoadingMore(true)
+    setMoreError(null)
+    try {
+      await actions.loadMoreProposals()
+    } catch (e) {
+      setMoreError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   return (
     <div className="ks-page ks-proposals">
       <h1 className="ks-page__title">Proposals</h1>
       <p className="ks-page__dek">Changes agents and editors have filed. Nothing is written until a person accepts it; a decline always carries one of the five decline codes.</p>
 
-      <div className="ks-tabs" role="tablist" aria-label="Proposal status">
-        {PROPOSAL_TABS.map((t) => (
-          <button key={t} type="button" role="tab" className="ks-tab" aria-selected={tab === t} onClick={() => setTab(t)} data-testid={`tab-${t}`}>
-            {TAB_LABEL[t]}
-            <span className="ks-tab__count" data-metric>
-              {counts[t].toLocaleString()}
-            </span>
-          </button>
-        ))}
-      </div>
+      <UnderlineTabs
+        label="Proposal status"
+        value={tab}
+        onChange={setTab}
+        tabs={PROPOSAL_TABS.map((t) => ({ id: t, label: TAB_LABEL[t], count: counts[t], testId: `tab-${t}` }))}
+      />
+      {more ? <p className="ks-dim ks-proposals__partial">Counts cover the proposals loaded so far.</p> : null}
 
       <div className="ks-proposals__layout">
-        <ProposalList proposals={shown} selectedId={selected?.id ?? null} uriOf={uriOf} onSelect={setSelectedId} />
+        <div className="ks-proposals__col">
+          <ProposalList proposals={shown} selectedId={selected?.id ?? null} uriOf={uriOf} onSelect={setSelectedId} />
+          {more ? (
+            <button type="button" className="ks-btn ks-proposals__more" disabled={loadingMore} onClick={loadMore} data-testid="proposals-load-more">
+              {loadingMore ? 'Loading…' : 'Load more'}
+            </button>
+          ) : null}
+          {moreError ? (
+            <p className="ks-notice" data-tone="danger" role="alert">
+              {moreError}
+            </p>
+          ) : null}
+        </div>
         {selected ? (
           <ProposalDetail
             key={selected.id}
             proposal={selected}
             targetUri={selected.target_document_id ? uriOf(selected.target_document_id) : undefined}
             targetTitle={selected.target_document_id && index.status === 'ready' ? index.data.byId.get(selected.target_document_id)?.document.title : undefined}
-            onDecided={(p) => {
-              setLoaded({ proposals: proposals.map((x) => (x.id === p.id ? p : x)) })
-              setSelectedId(p.id)
-              refresh()
-            }}
+            onDecided={(p) => setSelectedId(p.id)}
           />
         ) : (
           <div className="ks-card ks-dim">Select a proposal to review it.</div>
@@ -280,10 +279,10 @@ export function ProposalsScreen() {
 }
 
 function ProposalDetail({ proposal: p, targetUri, targetTitle, onDecided }: { proposal: Proposal; targetUri?: string; targetTitle?: string; onDecided: (p: Proposal) => void }) {
-  const { client, href } = useKb()
+  const actions = useKbActions()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'danger' | 'success'; text: string } | null>(null)
-  const docHref = (uri: string) => href(`/doc/${uriSegments(uri).join('/')}`)
+  const docHref = (uri: string) => `/doc/${uriSegments(uri).join('/')}`
 
   const decide = async (decision: 'accept' | 'decline', code: DeclineCode | '', note: string) => {
     const body = buildDecision(decision, code, note)
@@ -292,7 +291,7 @@ function ProposalDetail({ proposal: p, targetUri, targetTitle, onDecided }: { pr
       return
     }
     setBusy(true)
-    const out = await submitDecision(client, p.id, body.decision)
+    const out = await submitDecision({ decideProposal: actions.decideProposal }, p.id, body.decision)
     setBusy(false)
     if (out.ok) {
       setMessage({ tone: 'success', text: out.proposal.status === 'accepted' ? 'Accepted.' : `Declined: ${out.proposal.decline_code ? DECLINE_LABEL[out.proposal.decline_code] : ''}.` })
@@ -312,7 +311,7 @@ function ProposalDetail({ proposal: p, targetUri, targetTitle, onDecided }: { pr
       <dl className="ks-proposals__facts">
         <div>
           <dt>Target</dt>
-          <dd>{targetUri ? <Link className="ks-mono" href={docHref(targetUri)}>{targetUri}</Link> : p.target_document_id ? <span className="ks-mono">{p.target_document_id}</span> : 'New document'}</dd>
+          <dd>{targetUri ? <StudioLink className="ks-mono" href={docHref(targetUri)}>{targetUri}</StudioLink> : p.target_document_id ? <span className="ks-mono">{p.target_document_id}</span> : 'New document'}</dd>
         </div>
         <div>
           <dt>Proposed by</dt>
@@ -346,9 +345,9 @@ function ProposalDetail({ proposal: p, targetUri, targetTitle, onDecided }: { pr
           <ul className="ks-proposals__evidence">
             {p.evidence_refs.map((u) => (
               <li key={u}>
-                <Link className="ks-mono" href={docHref(u)}>
+                <StudioLink className="ks-mono" href={docHref(u)}>
                   {u}
-                </Link>
+                </StudioLink>
               </li>
             ))}
           </ul>

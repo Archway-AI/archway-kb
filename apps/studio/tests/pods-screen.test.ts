@@ -11,9 +11,9 @@ import {
   PodCard,
   buildAttachPayload,
   connectSnippet,
-  copyText,
   runPodAction,
 } from '../src/screens/Pods.tsx'
+import { copyText } from '../src/kb/clipboard.ts'
 import { fetchFor, fixture } from './helpers.ts'
 
 const fresh = (operator = true) => createKbClient('', fetchFor(createFixtureHandler(fixture, { operator })))

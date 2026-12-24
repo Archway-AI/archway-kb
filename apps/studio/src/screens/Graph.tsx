@@ -1,14 +1,12 @@
 'use client'
 
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { EDGE_KINDS } from '@archwayai/kb-contract'
 import { Chip, LifecycleChip } from '../components/Chips.tsx'
 import { LinkGraphCanvas, type GraphCanvasApi, type GraphFocus } from '../components/LinkGraphCanvas.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
 import type { KbClient } from '../kb/client.ts'
-import { useAsync, useKb } from '../kb/context.tsx'
+import { StudioLink, useAsync, useKb, useStudioNavigate } from '../kb/context.tsx'
 import type { EdgeKindValue, KbVaultGraphNode, KbVaultGraphResponse } from '../kb/gaps.ts'
 import { ALL_EDGE_KINDS, EDGE_STYLE, assignPodColors, filterGraph, findNode, hubUris, neighborsOf, type LaneFilter } from '../kb/graph.ts'
 import { uriSegments } from '../kb/paths.ts'
@@ -50,8 +48,7 @@ function EdgeSample({ kind }: { kind: EdgeKindValue }) {
 }
 
 function Graph({ data, labels, initialFocus }: { data: KbVaultGraphResponse; labels: ReadonlyMap<string, string>; initialFocus: string | null }) {
-  const { href } = useKb()
-  const router = useRouter()
+  const navigate = useStudioNavigate()
   const api = useRef<GraphCanvasApi | null>(null)
   const [pods, setPods] = useState<ReadonlySet<string>>(new Set())
   const [lane, setLane] = useState<LaneFilter>('all')
@@ -70,7 +67,7 @@ function Graph({ data, labels, initialFocus }: { data: KbVaultGraphResponse; lab
   const byUri = useMemo(() => new Map(data.nodes.map((n) => [n.uri, n])), [data])
   const highlight = useMemo(() => (selected ? new Set([selected, ...neighborsOf(view.edges, selected)]) : null), [selected, view])
   const label = (slug: string) => labels.get(slug) ?? slug
-  const docHref = (uri: string) => href(`/doc/${uriSegments(uri).join('/')}`)
+  const docHref = (uri: string) => `/doc/${uriSegments(uri).join('/')}`
 
   const select = (uri: string | null, center = false) => {
     setSelected(uri)
@@ -189,7 +186,7 @@ function Graph({ data, labels, initialFocus }: { data: KbVaultGraphResponse; lab
             hubs={hubs}
             focus={focus}
             onSelect={(uri) => select(uri)}
-            onOpen={(uri) => router.push(docHref(uri))}
+            onOpen={(uri) => navigate(docHref(uri))}
             apiRef={api}
           />
           <div className="ks-graph__zoom" role="group" aria-label="Zoom">
@@ -207,7 +204,7 @@ function Graph({ data, labels, initialFocus }: { data: KbVaultGraphResponse; lab
 
         <aside className="ks-card ks-graph__inspector" aria-label="Inspector" data-testid="graph-inspector">
           {node ? (
-            <Inspector node={node} label={label} edges={data.edges} byUri={byUri} docHref={docHref} editHref={(u) => href(`/edit/${uriSegments(u).join('/')}`)} onPick={(u) => select(u, true)} onClose={() => select(null)} />
+            <Inspector node={node} label={label} edges={data.edges} byUri={byUri} docHref={docHref} editHref={(u) => `/edit/${uriSegments(u).join('/')}`} onPick={(u) => select(u, true)} onClose={() => select(null)} />
           ) : (
             <Legend pods={allPods} podColors={podColors} label={label} />
           )}
@@ -310,12 +307,12 @@ function Inspector({
         </div>
       </dl>
       <div className="ks-graph__actions">
-        <Link className="ks-btn ks-btn--primary" href={docHref(node.uri)} data-testid="inspector-open">
+        <StudioLink className="ks-btn ks-btn--primary" href={docHref(node.uri)} data-testid="inspector-open">
           Open in Reader
-        </Link>
-        <Link className="ks-btn" href={editHref(node.uri)}>
+        </StudioLink>
+        <StudioLink className="ks-btn" href={editHref(node.uri)}>
           Edit
-        </Link>
+        </StudioLink>
       </div>
       {list('Backlinks', inbound)}
       {list('Outbound', outbound)}

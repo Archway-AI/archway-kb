@@ -1,1 +1,5 @@
-export { KnowledgeStudioWorkspace, type KnowledgeStudioWorkspaceProps, type StudioView } from './KnowledgeStudioWorkspace.tsx'
+export { KnowledgeStudioWorkspace, type KnowledgeStudioWorkspaceProps } from './KnowledgeStudioWorkspace.tsx'
+export { KnowledgeAgentPanel } from '../components/AgentPanel.tsx'
+export { knowledgeNav, parseStudioPath, studioPath, type KnowledgeNavGroup, type StudioView } from './routes.ts'
+export type { AgentContext } from '../kb/context.tsx'
+export type { HostNavigate } from '../kb/navigation.tsx'

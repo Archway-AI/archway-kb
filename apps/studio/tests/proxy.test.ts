@@ -70,6 +70,7 @@ describe('proxyKb', () => {
     expect(res.status).toBe(201)
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(res.headers.get('set-cookie')).toBeNull()
+    expect(res.headers.get('x-accel-buffering')).toBeNull()
     expect(await res.json()).toEqual({ proposal_id: 'p' })
     const [seen] = up.seen
     expect(seen).toMatchObject({ method: 'POST', url: '/v1/kb/proposals?status=open', body: '{"title":"t"}' })
@@ -94,6 +95,7 @@ describe('proxyKb', () => {
     })
     const res = await proxyKb(new Request('http://studio/v1/kb/events', { headers: { accept: 'text/event-stream' } }), prod(up.url))
     expect(res.headers.get('content-type')).toBe('text/event-stream')
+    expect(res.headers.get('x-accel-buffering')).toBe('no')
     const reader = res.body!.getReader()
     const first = await reader.read()
     expect(new TextDecoder().decode(first.value)).toBe('data: first\n\n')

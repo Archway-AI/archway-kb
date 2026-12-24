@@ -1,11 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { POD_KINDS, type PodKind } from '@archwayai/kb-contract'
 import { Chip } from '../components/Chips.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
 import { KbHttpError, type KbClient } from '../kb/client.ts'
-import { useKb } from '../kb/context.tsx'
+import { useKb, useKbActions, usePods } from '../kb/context.tsx'
+import { copyText } from '../kb/clipboard.ts'
 import type { KbConnectResponse, KbIndexSummary, KbPodAttachRequest, KbPodRow, KbPodsResponse } from '../kb/gaps.ts'
 import { podLabel } from '../kb/pods.ts'
 import './pods.css'
@@ -68,38 +69,6 @@ export function connectSnippet(data: KbConnectResponse, tab: ConnectTab): { wher
   return { where: t.where, text: data[t.key] }
 }
 
-interface ClipboardEnv {
-  navigator?: { clipboard?: { writeText: (text: string) => Promise<void> } }
-  document?: Document
-}
-
-/** navigator.clipboard when the page may use it, else a hidden textarea and execCommand. */
-export async function copyText(text: string, env: ClipboardEnv = globalThis as ClipboardEnv): Promise<boolean> {
-  try {
-    if (env.navigator?.clipboard) {
-      await env.navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // Permission denied or insecure context: fall through to execCommand.
-  }
-  const doc = env.document
-  if (!doc) return false
-  const area = doc.createElement('textarea')
-  area.value = text
-  area.setAttribute('readonly', '')
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  doc.body.appendChild(area)
-  area.select()
-  try {
-    return doc.execCommand('copy')
-  } catch {
-    return false
-  } finally {
-    area.remove()
-  }
-}
 
 const SUMMARY_FIELDS = ['scanned', 'indexed', 'unchanged', 'removed', 'quarantined', 'chunks'] as const
 
@@ -247,45 +216,23 @@ function Snippet({ title, text, testId }: { title: string; text: string; testId:
 }
 
 export function PodsScreen() {
-  const { client } = useKb()
-  const [state, setState] = useState<{ data: KbPodsResponse } | { error: Error } | null>(null)
-  const load = useCallback(
-    () =>
-      client.listPods().then(
-        (data) => setState({ data }),
-        (e: unknown) => setState({ error: e instanceof Error ? e : new Error(String(e)) }),
-      ),
-    [client],
-  )
-  useEffect(() => {
-    load()
-  }, [load])
-
-  if (!state) return <Loading label="Loading pods…" />
-  if ('error' in state)
-    return (
-      <ErrorState
-        error={state.error}
-        onRetry={() => {
-          setState(null)
-          load()
-        }}
-      />
-    )
-  return <Pods data={state.data} client={client} onPods={(pods) => setState({ data: { ...state.data, pods } })} reload={load} />
+  const pods = usePods()
+  if (pods.status === 'loading') return <Loading label="Loading pods…" />
+  if (pods.status === 'error') return <ErrorState error={pods.error} onRetry={pods.reload} />
+  return <Pods data={pods.data} />
 }
 
-function Pods({ data, client, onPods, reload }: { data: KbPodsResponse; client: KbClient; onPods: (pods: KbPodRow[]) => void; reload: () => void }) {
+function Pods({ data }: { data: KbPodsResponse }) {
+  const { client } = useKb()
+  const actions = useKbActions()
   const detach = async (slug: string) => {
-    const out = await runPodAction(() => client.detachPod(slug))
-    if (!out.ok) return out.message
-    onPods(out.value.pods)
-    return null
+    const out = await runPodAction(() => actions.detachPod(slug))
+    return out.ok ? null : out.message
   }
   const totals = data.pods.reduce((n, p) => n + p.document_count, 0)
   return (
     <div className="ks-page ks-pods">
-      <h1 className="ks-page__title">Pods</h1>
+      <h1 className="ks-page__title">Pods &amp; settings</h1>
       <p className="ks-page__dek">
         {data.is_hub ? 'This vault is a hub.' : 'This vault is a single pod.'} {data.pods.length.toLocaleString()} mounted pods hold {totals.toLocaleString()} documents.
         {data.can_manage ? '' : ' Only an operator can attach, detach or re-index.'}
@@ -299,8 +246,8 @@ function Pods({ data, client, onPods, reload }: { data: KbPodsResponse; client: 
 
       {data.can_manage ? (
         <div className="ks-pods__ops">
-          <ReindexCard client={client} onDone={reload} />
-          <AttachCard client={client} onAttached={onPods} />
+          <ReindexCard />
+          <AttachCard />
         </div>
       ) : null}
 
@@ -309,19 +256,19 @@ function Pods({ data, client, onPods, reload }: { data: KbPodsResponse; client: 
   )
 }
 
-function ReindexCard({ client, onDone }: { client: KbClient; onDone: () => void }) {
+function ReindexCard() {
+  const actions = useKbActions()
   const [busy, setBusy] = useState<'incremental' | 'full' | null>(null)
   const [result, setResult] = useState<ActionResult<KbIndexSummary> | null>(null)
   const run = async (full: boolean) => {
     setBusy(full ? 'full' : 'incremental')
-    const out = await runPodAction(() => client.triggerIndex(full))
+    const out = await runPodAction(() => actions.reIndex(full))
     setBusy(null)
-    setResult(out.ok ? { ok: true, value: out.value } : out)
-    if (out.ok) onDone()
+    setResult(out)
   }
   return (
     <section className="ks-card ks-pods__panel" aria-label="Re-index">
-      <h2 className="ks-card__title">Re-index</h2>
+      <h2 className="ks-section-label">Re-index</h2>
       <p className="ks-dim">Incremental diffs each pod against the commit it last indexed. Full rebuild rescans every file.</p>
       <div className="ks-pods__row">
         <button type="button" className="ks-btn ks-btn--primary" disabled={busy !== null} onClick={() => run(false)} data-testid="reindex-incremental">
@@ -341,7 +288,8 @@ function ReindexCard({ client, onDone }: { client: KbClient; onDone: () => void 
   )
 }
 
-function AttachCard({ client, onAttached }: { client: KbClient; onAttached: (pods: KbPodRow[]) => void }) {
+function AttachCard() {
+  const actions = useKbActions()
   const [form, setForm] = useState<AttachForm>(EMPTY_ATTACH_FORM)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'danger' | 'success'; text: string } | null>(null)
@@ -356,7 +304,7 @@ function AttachCard({ client, onAttached }: { client: KbClient; onAttached: (pod
       return
     }
     setBusy(true)
-    const out = await runPodAction(() => client.attachPod(built.body))
+    const out = await runPodAction(() => actions.attachPod(built.body))
     setBusy(false)
     if (!out.ok) {
       setSummary(null)
@@ -366,7 +314,6 @@ function AttachCard({ client, onAttached }: { client: KbClient; onAttached: (pod
     setMessage({ tone: 'success', text: `Attached ${out.value.slug}.` })
     setSummary(out.value.index)
     setForm(EMPTY_ATTACH_FORM)
-    onAttached(out.value.pods)
   }
 
   const field = (key: 'path' | 'slug' | 'subdir' | 'title' | 'description' | 'group', label: string, placeholder: string, mono = false) => (
@@ -378,7 +325,7 @@ function AttachCard({ client, onAttached }: { client: KbClient; onAttached: (pod
 
   return (
     <section className="ks-card ks-pods__panel" aria-label="Attach a pod">
-      <h2 className="ks-card__title">Attach a pod</h2>
+      <h2 className="ks-section-label">Attach a pod</h2>
       <form className="ks-pods__form" onSubmit={submit} noValidate>
         {field('path', 'Path', '/srv/pods/globex-site', true)}
         {field('subdir', 'Subdir (optional)', 'kb', true)}
@@ -426,8 +373,8 @@ function ConnectCard({ client }: { client: KbClient }) {
     )
   }, [client])
   return (
-    <section className="ks-card ks-pods__panel" aria-label="Connect AI agents">
-      <h2 className="ks-card__title">Connect AI agents</h2>
+    <section className="ks-card ks-pods__panel" id="connect" aria-label="Connect AI agents">
+      <h2 className="ks-section-label">Connect AI agents</h2>
       {!state ? <Loading label="Loading snippets…" /> : null}
       {state && 'data' in state ? <ConnectSnippets data={state.data} /> : null}
       {state && 'error' in state ? (

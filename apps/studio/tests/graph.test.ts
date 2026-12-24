@@ -91,13 +91,13 @@ describe('pod colors', () => {
     const one = assignPodColors(['globex', 'acme', 'northstar-cdp', 'acme'])
     const two = assignPodColors(['northstar-cdp', 'globex', 'acme'])
     expect([...one]).toEqual([...two])
-    expect(one.get('acme')).toBe('--ds-accent')
+    expect(one.get('acme')).toBe('--ks-pod-1')
     expect(new Set(one.values()).size).toBe(3)
   })
 
-  it('only uses --ds-* tokens and cycles past the palette', () => {
+  it('only uses --ks-pod-* tokens and cycles past the palette', () => {
     const many = assignPodColors(Array.from({ length: POD_COLOR_VARS.length + 2 }, (_, i) => `pod-${String(i).padStart(2, '0')}`))
-    expect([...many.values()].every((v) => v.startsWith('--ds-'))).toBe(true)
+    expect([...many.values()].every((v) => v.startsWith('--ks-pod-'))).toBe(true)
     expect(many.get('pod-00')).toBe(many.get(`pod-${String(POD_COLOR_VARS.length).padStart(2, '0')}`))
   })
 })

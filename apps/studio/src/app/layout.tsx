@@ -3,12 +3,14 @@ import type { ReactNode } from 'react'
 import '@fontsource/instrument-sans/400.css'
 import '@fontsource/instrument-sans/500.css'
 import '@fontsource/instrument-sans/600.css'
+import '@fontsource/instrument-serif/400.css'
 import '@fontsource/geist-mono/400.css'
 import '@archwayai/docs-ui/styles.css'
 import '@archwayai/ui/styles.css'
 import './studio.css'
 import { StudioRoot } from '../workspace/StudioRoot.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
+import { THEME_INIT_SCRIPT } from '../kb/theme.ts'
 
 export const metadata: Metadata = {
   title: 'Archway Knowledge Studio',
@@ -17,9 +19,16 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 }
 
+// Every screen reads the URL (filters, tabs, pod scope) on the client; nothing here is static.
+export const dynamic = 'force-dynamic'
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-ds-theme="archway" data-ds-surface="app" data-ds-mode="light">
+    <html lang="en" data-ds-theme="archway" data-ds-surface="app" suppressHydrationWarning>
+      <head>
+        {/* Sets data-ds-mode before first paint so a dark preference never flashes light. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
         <StudioRoot>
           <StudioShell>{children}</StudioShell>

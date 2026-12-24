@@ -1,8 +1,8 @@
-import Link from 'next/link'
-import { useId, type MouseEvent } from 'react'
+import { useId, useState } from 'react'
 import type { z } from 'zod'
 import type { KbGraphResponse } from '@archwayai/kb-contract'
 import { EDGE_STYLE } from '../kb/graph.ts'
+import { StudioLink, useStudioAnchor } from '../kb/navigation.tsx'
 import { uriSegments } from '../kb/paths.ts'
 
 type Graph = z.infer<typeof KbGraphResponse>
@@ -39,26 +39,22 @@ export function graphFocusHref(uri: string) {
 }
 
 /** A 240x170 SVG radial view of one document's typed links, embedded in the Reader rail. */
-export function LocalGraphCard({ graph, uri, href, navigate }: { graph: Graph; uri: string; href: (p: string) => string; navigate?: (path: string) => void }) {
+export function LocalGraphCard({ graph, uri }: { graph: Graph; uri: string }) {
   const arrowId = `ks-localgraph-arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const [expanded, setExpanded] = useState(false)
   const { inbound, outbound, title } = localNeighbourhood(graph, uri)
   const cx = LOCAL_GRAPH_WIDTH / 2
   const cy = LOCAL_GRAPH_HEIGHT / 2
   const left = inbound.slice(0, MAX_SIDE)
   const right = outbound.slice(0, MAX_SIDE)
-  const docPath = (u: string) => href(`/doc/${uriSegments(u).join('/')}`)
-  const go = (path: string) => (e: MouseEvent) => {
-    if (!navigate || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-    e.preventDefault()
-    navigate(path)
-  }
+  const anchor = useStudioAnchor()
+  const docPath = (u: string) => `/doc/${uriSegments(u).join('/')}`
 
   const node = (item: Side, side: 'in' | 'out', i: number, count: number) => {
     const x = side === 'in' ? 14 : LOCAL_GRAPH_WIDTH - 14
     const y = columnY(count, i)
     const style = EDGE_STYLE[item.kind]
     const [x1, y1, x2, y2] = side === 'in' ? [x + 5, y, cx - 10, cy] : [cx + 10, cy, x - 5, y]
-    const path = docPath(item.uri)
     return (
       <g key={`${side}:${item.uri}`} className="ks-localgraph__node" data-side={side} data-kind={item.kind}>
         <path
@@ -68,7 +64,7 @@ export function LocalGraphCard({ graph, uri, href, navigate }: { graph: Graph; u
           strokeDasharray={style.dash.length ? style.dash.join(' ') : undefined}
           markerEnd={`url(#${arrowId})`}
         />
-        <a href={path} onClick={go(path)} aria-label={`${item.title} (${style.label.toLowerCase()})`} data-testid="local-graph-node">
+        <a {...anchor(docPath(item.uri))} aria-label={`${item.title} (${style.label.toLowerCase()})`} data-testid="local-graph-node">
           <title>{`${style.label}: ${item.title}`}</title>
           <circle cx={x} cy={y} r={5} />
           <text x={side === 'in' ? x + 9 : x - 9} y={y - 7} textAnchor={side === 'in' ? 'start' : 'end'}>
@@ -79,14 +75,7 @@ export function LocalGraphCard({ graph, uri, href, navigate }: { graph: Graph; u
     )
   }
 
-  const more = (n: number, side: 'in' | 'out') =>
-    n > 0 ? (
-      <text x={side === 'in' ? 6 : LOCAL_GRAPH_WIDTH - 6} y={LOCAL_GRAPH_HEIGHT - 2} textAnchor={side === 'in' ? 'start' : 'end'} className="ks-localgraph__more">
-        +{n} more
-      </text>
-    ) : null
-
-  const focus = href(graphFocusHref(uri))
+  const hidden = [...inbound.slice(MAX_SIDE).map((i) => ({ ...i, side: 'in' as const })), ...outbound.slice(MAX_SIDE).map((o) => ({ ...o, side: 'out' as const }))]
   return (
     <figure className="ks-localgraph" data-testid="local-graph">
       <svg
@@ -110,17 +99,32 @@ export function LocalGraphCard({ graph, uri, href, navigate }: { graph: Graph; u
             {short(title, 16)}
           </text>
         </g>
-        {more(inbound.length - left.length, 'in')}
-        {more(outbound.length - right.length, 'out')}
       </svg>
       <figcaption className="ks-localgraph__caption">
         <span className="ks-dim">
           <span className="ks-localgraph__count">{inbound.length}</span> in · <span className="ks-localgraph__count">{outbound.length}</span> out
         </span>
-        <Link href={focus} data-testid="view-in-graph">
+        {hidden.length > 0 ? (
+          <button type="button" className="ks-linkbtn" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} data-testid="local-graph-more">
+            {expanded ? 'Show less' : `+${hidden.length} more`}
+          </button>
+        ) : null}
+        <StudioLink href={graphFocusHref(uri)} data-testid="view-in-graph">
           View in Graph →
-        </Link>
+        </StudioLink>
       </figcaption>
+      {expanded && hidden.length > 0 ? (
+        <ul className="ks-localgraph__more-list" data-testid="local-graph-more-list">
+          {hidden.map((item) => (
+            <li key={`${item.side}:${item.uri}`}>
+              <span className="ks-dim">{item.side === 'in' ? '←' : '→'} {EDGE_STYLE[item.kind].label.toLowerCase()}</span>{' '}
+              <StudioLink href={docPath(item.uri)} title={item.uri}>
+                {item.title}
+              </StudioLink>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </figure>
   )
 }

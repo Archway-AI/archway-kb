@@ -1,5 +1,5 @@
-import { ReaderScreen } from '../screens/Reader.tsx'
+import { HomeScreen } from '../screens/Home.tsx'
 
-export default function Home() {
-  return <ReaderScreen segments={[]} />
+export default function HomePage() {
+  return <HomeScreen />
 }

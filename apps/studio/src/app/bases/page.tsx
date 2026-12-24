@@ -1,5 +1,7 @@
-import { BasesScreen } from '../../screens/Bases.tsx'
+import { redirect } from 'next/navigation'
+import { withSearchParams } from '../../kb/redirect.ts'
 
-export default function BasesPage() {
-  return <BasesScreen />
+/** /bases was renamed /health. Old links keep their query. */
+export default async function BasesPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+  redirect(withSearchParams('/health', await searchParams))
 }
