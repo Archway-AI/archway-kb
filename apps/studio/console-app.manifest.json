@@ -25,6 +25,9 @@
   },
   "deepLinks": {
     "reader": "/",
+    "graph": "/graph",
+    "proposals": "/proposals",
+    "pods": "/pods",
     "retrieval_debugger": "/debug",
     "governance_bases": "/bases"
   },

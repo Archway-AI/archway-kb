@@ -7,8 +7,11 @@ import { ArchwayMark } from '@archwayai/ui/brand'
 
 const NAV = [
   { href: '/', prefix: '', label: 'Reader', match: (p: string) => p === '/' || p.startsWith('/doc/') || p.startsWith('/edit/') },
-  { href: '/debug', prefix: 'Retrieval ', label: 'Debugger', match: (p: string) => p.startsWith('/debug') },
+  { href: '/graph', prefix: '', label: 'Graph', match: (p: string) => p.startsWith('/graph') },
+  { href: '/proposals', prefix: '', label: 'Proposals', match: (p: string) => p.startsWith('/proposals') },
+  { href: '/pods', prefix: '', label: 'Pods', match: (p: string) => p.startsWith('/pods') },
   { href: '/bases', prefix: 'Governance ', label: 'Bases', match: (p: string) => p.startsWith('/bases') },
+  { href: '/debug', prefix: 'Retrieval ', label: 'Debugger', match: (p: string) => p.startsWith('/debug') },
 ] as const
 
 /** Standalone chrome only. Console mounts <KnowledgeStudioWorkspace /> without it. */

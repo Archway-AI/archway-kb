@@ -13,7 +13,7 @@ use kb_store_sqlite::Store;
 use kb_store_sqlite::ingest::IndexMode;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tower::ServiceExt;
 
 const OPENAPI: &str = include_str!("../../../packages/kb-contract/schema/openapi-kb-v1.json");
@@ -106,13 +106,7 @@ fn app_with(config: Config, extra: &[(&str, String)]) -> (tempfile::TempDir, Arc
     store
         .index(root, &config, IndexMode::Full, None, None)
         .unwrap();
-    let app = App {
-        store: Mutex::new(store),
-        config,
-        embedder: None,
-        root: root.to_path_buf(),
-        db,
-    };
+    let app = App::new(store, config, None, root.to_path_buf(), db);
     (dir, Arc::new(app))
 }
 
@@ -357,7 +351,7 @@ fn rpc(app: &App, who: &PrincipalConfig, id: i64, method: &str, params: Value) -
 #[test]
 fn mcp_exposes_exactly_four_tools_with_contract_outputs() {
     let (_d, app) = app(Config::default());
-    let who = app.config.principal(None).unwrap();
+    let who = app.config().unwrap().principal(None).unwrap();
     let init = rpc(
         &app,
         &who,
@@ -1471,18 +1465,14 @@ fn hub_app(h: &mounts::Hub, toml: &str) -> Arc<App> {
     store
         .index(&h.hub, &config, IndexMode::Full, None, None)
         .unwrap();
-    Arc::new(App {
-        store: Mutex::new(store),
-        config,
-        embedder: None,
-        root: h.hub.clone(),
-        db,
-    })
+    Arc::new(App::new(store, config, None, h.hub.clone(), db))
 }
 
 fn doc_id(app: &App, uri: &str) -> String {
     let store = app.store.lock().unwrap();
-    let lens = store.lens(&app.config.principal(None).unwrap()).unwrap();
+    let lens = store
+        .lens(&app.config().unwrap().principal(None).unwrap())
+        .unwrap();
     store.visible_doc(&lens, uri).unwrap().0.id
 }
 
@@ -1542,7 +1532,7 @@ async fn attached_pods_serve_raw_docs_and_refuse_read_only_writes() {
         "pod client-globex is attached read-only"
     );
 
-    let who = app.config.principal(None).unwrap();
+    let who = app.config().unwrap().principal(None).unwrap();
     let out = rpc(
         &app,
         &who,
@@ -1621,7 +1611,9 @@ async fn read_only_referrers_block_rename_preview_and_acceptance() {
     // A proposal filed while archway was writable cannot be accepted now; declining still works.
     let id = {
         let store = app.store.lock().unwrap();
-        let lens = store.lens(&app.config.principal(None).unwrap()).unwrap();
+        let lens = store
+            .lens(&app.config().unwrap().principal(None).unwrap())
+            .unwrap();
         let input = serde_json::from_value(json!({
             "target": "pod://archway/law/team.md", "proposed_markdown": "# Team\nNew.", "rationale": "Reorg"
         }))
@@ -1662,7 +1654,10 @@ async fn read_only_referrers_block_rename_preview_and_acceptance() {
     c.save(&h2.hub).unwrap();
     let northstar_toml = std::fs::read_to_string(h2.hub.join("archway-kb.toml")).unwrap();
     let app2 = hub_app(&h2, &northstar_toml);
-    assert_eq!(app2.config.principal(None).unwrap().name, "northstar");
+    assert_eq!(
+        app2.config().unwrap().principal(None).unwrap().name,
+        "northstar"
+    );
     let (s, v) = call(
         &http(app2),
         "POST",
@@ -1717,4 +1712,526 @@ async fn untargeted_proposals_stay_inside_the_authors_pods() {
     )
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+/// The router plus a subscriber to its SSE broadcast.
+fn http_events(app: Arc<App>) -> (axum::Router, tokio::sync::broadcast::Receiver<String>) {
+    let (tx, rx) = tokio::sync::broadcast::channel(16);
+    (router(Http { app, events: tx }), rx)
+}
+
+fn drain(rx: &mut tokio::sync::broadcast::Receiver<String>) -> Vec<String> {
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+fn node<'a>(v: &'a Value, uri: &str) -> &'a Value {
+    v["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["uri"] == uri)
+        .unwrap_or_else(|| panic!("{uri} missing: {v:#}"))
+}
+
+fn uris(v: &Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["uri"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Every URI a graph response mentions, nodes and both edge ends.
+fn graph_uris(v: &Value) -> Vec<String> {
+    let mut out = uris(v, "nodes");
+    for e in v["edges"].as_array().unwrap() {
+        out.push(e["src_uri"].as_str().unwrap().into());
+        out.push(e["dst_uri"].as_str().unwrap().into());
+    }
+    out
+}
+
+#[tokio::test]
+async fn vault_graph_is_lens_filtered_with_exact_degrees() {
+    let cfg = config(&principals_toml(&[
+        ("staff", r#"["*"]"#, "", "staff-token"),
+        (
+            "northstar",
+            r#"["client-northstar"]"#,
+            "",
+            "northstar-token",
+        ),
+        ("sam", r#"["personal-sam"]"#, "", "sam-token"),
+    ]));
+    let extra = [
+        (
+            "archway/evidence/note.md",
+            doc(
+                "Note",
+                "",
+                "Backs [[pod://archway/law/refunds.md]] and itself [[pod://archway/evidence/note.md]].",
+            ),
+        ),
+        (
+            "personal-sam/law/diary.md",
+            doc("Diary", "", "See [[private]]."),
+        ),
+    ];
+    let (_d, app) = app_with(cfg, &extra);
+    let r = http(app);
+    let graph = |q: &'static str, token: &'static str| {
+        let r = r.clone();
+        async move { call(&r, "GET", &format!("/v1/kb/graph{q}"), None, Some(token)).await }
+    };
+
+    let (s, v) = graph("", "staff-token").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["contract"], "archway.kb.v1");
+    assert!(
+        graph_uris(&v).iter().all(|u| !u.contains("personal-")),
+        "personal pod leaked into a wildcard lens: {v:#}"
+    );
+    assert_eq!(v["total_nodes"], 4, "{v:#}");
+    assert_eq!(v["truncated"], false);
+    let refunds = node(&v, "pod://archway/law/refunds.md");
+    assert_eq!(refunds["pod"], "archway");
+    assert_eq!(refunds["doc_type"], "policy");
+    assert_eq!(refunds["inbound_count"], 2, "shipping and note cite it");
+    assert_eq!(refunds["outbound_count"], 0);
+    let note = node(&v, "pod://archway/evidence/note.md");
+    assert_eq!(note["lane"], "evidence");
+    assert_eq!(note["outbound_count"], 1, "the self-edge never counts");
+    assert_eq!(note["inbound_count"], 0);
+    assert_eq!(
+        node(&v, "pod://archway/law/shipping.md")["outbound_count"],
+        1
+    );
+    assert_eq!(
+        v["nodes"][0]["uri"], "pod://archway/law/refunds.md",
+        "highest degree first"
+    );
+    let all = uris(&v, "nodes");
+    for e in v["edges"].as_array().unwrap() {
+        assert_ne!(e["src_uri"], e["dst_uri"]);
+        assert!(all.contains(&e["src_uri"].as_str().unwrap().to_string()));
+        assert!(all.contains(&e["dst_uri"].as_str().unwrap().to_string()));
+    }
+    assert_eq!(v["edges"].as_array().unwrap().len(), 2);
+
+    let (_, v) = graph("?lane=evidence", "staff-token").await;
+    assert_eq!(uris(&v, "nodes"), ["pod://archway/evidence/note.md"]);
+    assert_eq!(
+        v["edges"],
+        json!([]),
+        "edges never point outside the node set"
+    );
+    assert_eq!(v["nodes"][0]["outbound_count"], 0);
+
+    let (_, v) = graph("?pod=client-northstar", "staff-token").await;
+    assert_eq!(
+        uris(&v, "nodes"),
+        ["pod://client-northstar/law/northstar.md"]
+    );
+
+    let (_, v) = graph("?limit=1", "staff-token").await;
+    assert_eq!(v["total_nodes"], 4);
+    assert_eq!(v["truncated"], true);
+    assert_eq!(uris(&v, "nodes"), ["pod://archway/law/refunds.md"]);
+    assert_eq!(v["edges"], json!([]));
+
+    let (_, v) = graph("", "northstar-token").await;
+    assert_eq!(
+        uris(&v, "nodes"),
+        ["pod://client-northstar/law/northstar.md"]
+    );
+    let (s, v) = graph("?pod=archway", "northstar-token").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        v["nodes"],
+        json!([]),
+        "a pod outside the lens reads as empty"
+    );
+    assert_eq!(v["total_nodes"], 0);
+
+    let (_, v) = graph("", "sam-token").await;
+    assert_eq!(v["total_nodes"], 2, "{v:#}");
+    assert!(
+        graph_uris(&v)
+            .iter()
+            .all(|u| u.starts_with("pod://personal-sam/"))
+    );
+    assert_eq!(
+        node(&v, "pod://personal-sam/law/private.md")["inbound_count"],
+        1
+    );
+
+    for q in ["?lane=nope", "?pod=Not%20A%20Slug"] {
+        let (s, v) = graph(q, "staff-token").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{q}: {v}");
+        openapi_conforms("KbError", &v);
+    }
+}
+
+#[tokio::test]
+async fn pods_redact_paths_and_management_needs_capability() {
+    let cfg = config(&principals_toml(&[
+        ("staff", r#"["*"]"#, "can_decide = true\n", "staff-token"),
+        ("viewer", r#"["*"]"#, "", "viewer-token"),
+    ]));
+    let (d, app) = app(cfg);
+    let root = d.path().canonicalize().unwrap();
+    let (r, mut rx) = http_events(app);
+
+    let (s, v) = call(&r, "GET", "/v1/kb/pods", None, Some("staff-token")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["is_hub"], true);
+    assert_eq!(v["can_manage"], true);
+    let slugs: Vec<&str> = v["pods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["slug"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        slugs,
+        ["archway", "client-northstar"],
+        "personal pods stay hidden"
+    );
+    let archway = &v["pods"][0];
+    assert_eq!(archway["document_count"], 2);
+    assert_eq!(archway["external"], false);
+    assert_eq!(archway["kind"], "primary");
+    assert_eq!(archway["path"], root.join("archway").display().to_string());
+
+    let (s, v) = call(&r, "GET", "/v1/kb/pods", None, Some("viewer-token")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["can_manage"], false);
+    for p in v["pods"].as_array().unwrap() {
+        assert!(p["path"].is_null() && p["subdir"].is_null(), "{p}");
+    }
+    assert!(!v.to_string().contains(&root.display().to_string()));
+
+    let toml_before = std::fs::read_to_string(root.join("archway-kb.toml")).ok();
+    for (method, uri, body) in [
+        (
+            "POST",
+            "/v1/kb/pods/attach",
+            Some(json!({"path": root.join("archway").display().to_string(), "slug": "copy"})),
+        ),
+        (
+            "POST",
+            "/v1/kb/pods/detach",
+            Some(json!({"slug": "archway"})),
+        ),
+        ("POST", "/v1/kb/index", Some(json!({"full": true}))),
+        ("GET", "/v1/kb/connect", None),
+    ] {
+        let (s, v) = call(&r, method, uri, body, Some("viewer-token")).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{uri}: {v}");
+        assert_eq!(v["error"]["code"], "forbidden");
+        openapi_conforms("KbError", &v);
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("archway-kb.toml")).ok(),
+        toml_before
+    );
+    assert!(drain(&mut rx).is_empty(), "refusals announce nothing");
+
+    let (s, v) = call(
+        &r,
+        "POST",
+        "/v1/kb/index",
+        Some(json!({})),
+        Some("staff-token"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["mode"].is_string(), "{v}");
+    for k in [
+        "scanned",
+        "indexed",
+        "unchanged",
+        "removed",
+        "quarantined",
+        "chunks",
+        "elapsed_ms",
+    ] {
+        assert!(v[k].is_u64(), "{k}: {v}");
+    }
+    let (s, v) = call(
+        &r,
+        "POST",
+        "/v1/kb/index",
+        Some(json!({"full": true})),
+        Some("staff-token"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["mode"], "full");
+    assert_eq!(v["scanned"], 4, "{v}");
+    assert_eq!(drain(&mut rx), ["reindexed", "reindexed"]);
+    let (s, _) = call(
+        &r,
+        "POST",
+        "/v1/kb/index",
+        Some(json!({"fast": true})),
+        Some("staff-token"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "unknown fields are refused");
+
+    let (s, v) = call(&r, "GET", "/v1/kb/connect", None, Some("staff-token")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let vault = root.display().to_string();
+    assert_eq!(v["vault"], vault);
+    for key in ["claude_json", "cursor_json"] {
+        let cfg: Value = serde_json::from_str(v[key].as_str().unwrap()).unwrap();
+        let server = &cfg["mcpServers"]["archway-kb"];
+        assert_eq!(server["command"], v["binary"]);
+        assert_eq!(server["args"], json!(["mcp", "--vault", vault]));
+    }
+    let codex = v["codex_toml"].as_str().unwrap();
+    assert!(codex.starts_with("[mcp_servers.archway-kb]\n"), "{codex}");
+    assert!(codex.contains(&format!("{vault:?}")), "{codex}");
+    assert!(
+        v["agents_snippet"]
+            .as_str()
+            .unwrap()
+            .contains("kb_propose_update")
+    );
+}
+
+#[tokio::test]
+async fn attach_refuses_single_pod_vaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, "law/a.md", &doc("A", "", "Alpha."));
+    write(&root, "archway-kb.toml", "pod = \"acme\"\n");
+    let other = tempfile::tempdir().unwrap();
+    write(other.path(), "law/b.md", &doc("B", "", "Beta."));
+    let config = Config::load(&root).unwrap();
+    let db = root.join(".archway-kb/kb.db");
+    let mut store = Store::open(&db, &config.org_id()).unwrap();
+    store
+        .index(&root, &config, IndexMode::Full, None, None)
+        .unwrap();
+    let r = http(Arc::new(App::new(store, config, None, root.clone(), db)));
+    let (_, v) = call(&r, "GET", "/v1/kb/pods", None, None).await;
+    assert_eq!(
+        (v["is_hub"].clone(), v["can_manage"].clone()),
+        (json!(false), json!(false))
+    );
+    let body = json!({"path": other.path().display().to_string(), "slug": "globex"});
+    let (s, v) = call(&r, "POST", "/v1/kb/pods/attach", Some(body), None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("single-pod"),
+        "{v}"
+    );
+}
+
+fn search_uris(v: &Value) -> Vec<String> {
+    v["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["uri"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn attach_and_detach_over_http_fail_closed_and_keep_the_index_in_step() {
+    let h = mounts::hub();
+    let base = h.hub.parent().unwrap().to_path_buf();
+    let toml = format!(
+        "{}\n[pods.client-northstar]\ntitle = \"Northstar\"\npath = {:?}\n",
+        mounts::PRINCIPALS,
+        h.northstar.display().to_string()
+    );
+    let app = hub_app(&h, &toml);
+    let (r, mut rx) = http_events(app.clone());
+    let hub_toml = || std::fs::read_to_string(h.hub.join("archway-kb.toml")).unwrap();
+    let attach = |body: Value| {
+        let r = r.clone();
+        async move { call(&r, "POST", "/v1/kb/pods/attach", Some(body), None).await }
+    };
+    let refused = |s: StatusCode, v: &Value, needle: &str| {
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+        assert_eq!(v["error"]["code"], "invalid_request");
+        let m = v["error"]["message"].as_str().unwrap();
+        assert!(m.contains(needle), "{needle:?} not in {m:?}");
+    };
+
+    // A symlinked manifest is refused, never followed.
+    let evil = base.join("repos/evil");
+    mounts::write(&evil, "law/x.md", &mounts::doc("X", "Evil."));
+    mounts::write(&base, "elsewhere/archway-kb.toml", "pod = \"evil\"\n");
+    std::os::unix::fs::symlink(
+        base.join("elsewhere/archway-kb.toml"),
+        evil.join("archway-kb.toml"),
+    )
+    .unwrap();
+    let (s, v) = attach(json!({"path": evil.display().to_string()})).await;
+    refused(s, &v, "symlink");
+
+    // An external mount may not shadow a local child pod.
+    mounts::write(
+        &h.hub,
+        "shadowed/law/local.md",
+        &mounts::doc("Local", "Local pod."),
+    );
+    let (s, v) = attach(
+        json!({"path": h.globex_repo.display().to_string(), "subdir": "kb", "slug": "shadowed"}),
+    )
+    .await;
+    refused(s, &v, "shadow");
+    std::fs::remove_dir_all(h.hub.join("shadowed")).unwrap();
+
+    // Overlapping roots and duplicates are refused.
+    let (s, v) =
+        attach(json!({"path": h.northstar.join("law").display().to_string(), "slug": "nested"}))
+            .await;
+    refused(s, &v, "overlap");
+    let (s, v) = attach(json!({"path": h.globex_repo.display().to_string(), "subdir": "kb", "slug": "client-northstar"})).await;
+    refused(s, &v, "already attached");
+    let (s, v) = attach(json!({"path": h.globex_repo.display().to_string(), "subdir": "kb"})).await;
+    refused(s, &v, "no pod slug");
+    let (s, _) = attach(json!({"path": "/nope", "owner": "x"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "unknown fields are refused");
+    assert_eq!(
+        hub_toml(),
+        toml,
+        "every refusal leaves archway-kb.toml untouched"
+    );
+    assert!(drain(&mut rx).is_empty());
+
+    // A pod calling itself `archway` and `primary` is mounted, but never as primary.
+    let (s, v) = attach(json!({"path": h.archway.display().to_string()})).await;
+    refused(s, &v, "no pod slug");
+    mounts::write(
+        &h.archway,
+        "archway-kb.toml",
+        "pod = \"archway\"\nkind = \"primary\"\n",
+    );
+    let (s, v) = attach(json!({"path": h.archway.display().to_string()})).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["slug"], "archway");
+    let archway = v["pods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["slug"] == "archway")
+        .unwrap();
+    assert_eq!(archway["kind"], "shared", "{archway}");
+    assert_eq!(archway["external"], true);
+    assert_eq!(
+        app.config().unwrap().pods["archway"].kind,
+        None,
+        "no kind recorded for the pod"
+    );
+
+    // A neutral pod is attached, searchable at once, then pruned on detach.
+    let (s, v) = attach(json!({"path": h.globex_repo.display().to_string(), "subdir": "kb", "slug": "client-globex", "group": "Clients", "title": "Globex"})).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["index"]["mode"], "incremental");
+    assert!(v["index"]["indexed"].as_u64().unwrap() >= 1, "{v}");
+    let globex = v["pods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["slug"] == "client-globex")
+        .unwrap();
+    assert_eq!(globex["group"], "Clients");
+    assert_eq!(globex["subdir"], "kb");
+    assert_eq!(globex["document_count"], 1);
+    assert_eq!(drain(&mut rx), ["reindexed", "reindexed"]);
+    let search = || {
+        let r = r.clone();
+        async move {
+            let (s, v) = call(
+                &r,
+                "POST",
+                "/v1/kb/search",
+                Some(json!({"query": "receipt fourteen days"})),
+                None,
+            )
+            .await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            search_uris(&v)
+        }
+    };
+    assert!(
+        search()
+            .await
+            .contains(&"pod://client-globex/law/returns.md".to_string())
+    );
+    assert_eq!(
+        app.config().unwrap().pods["client-globex"]
+            .subdir
+            .as_deref(),
+        Some("kb")
+    );
+
+    // An open proposal against the pod blocks detach.
+    let target = doc_id(&app, "pod://client-globex/law/returns.md");
+    let (s, v) = call(&r, "POST", "/v1/kb/proposals", Some(json!({"target": target, "proposed_markdown": "# Returns\nThirty days.", "rationale": "policy change"})), None).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let pid = v["proposal_id"].as_str().unwrap().to_string();
+    drain(&mut rx);
+    let detach = |slug: &'static str| {
+        let r = r.clone();
+        async move {
+            call(
+                &r,
+                "POST",
+                "/v1/kb/pods/detach",
+                Some(json!({"slug": slug})),
+                None,
+            )
+            .await
+        }
+    };
+    let (s, v) = detach("client-globex").await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("open proposal")
+    );
+    assert!(hub_toml().contains("[pods.client-globex]"));
+    let (s, v) = call(
+        &r,
+        "POST",
+        &format!("/v1/kb/proposals/{pid}/decision"),
+        Some(json!({"decision": "decline", "decline_code": "timing_only"})),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(drain(&mut rx), ["proposal"]);
+
+    let (s, v) = detach("client-globex").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["slug"], "client-globex");
+    assert!(v["index"]["removed"].as_u64().unwrap() >= 1, "{v}");
+    assert!(
+        v["pods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["slug"] != "client-globex")
+    );
+    assert!(!hub_toml().contains("client-globex"));
+    assert!(!search().await.iter().any(|u| u.contains("client-globex")));
+    assert_eq!(drain(&mut rx), ["reindexed"]);
+
+    for slug in ["client-globex", "not-mounted"] {
+        let (s, v) = detach(slug).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{slug}: {v}");
+    }
 }

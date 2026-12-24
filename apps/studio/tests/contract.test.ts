@@ -11,7 +11,15 @@ import {
   KbSearchOutput,
 } from '@archwayai/kb-contract'
 import openapi from '@archwayai/kb-contract/schema/openapi-kb-v1.json' with { type: 'json' }
-import { KbDocIndexResponse, KB_GAP_ROUTES, KB_STUDIO_EXTENSION_ROUTES } from '../src/kb/gaps.ts'
+import {
+  KbConnectResponse,
+  KbDocIndexResponse,
+  KbIndexResponse,
+  KbPodsResponse,
+  KbVaultGraphResponse,
+  KB_GAP_ROUTES,
+  KB_STUDIO_EXTENSION_ROUTES,
+} from '../src/kb/gaps.ts'
 import { DOC_COUNT } from '../fixture/generate.ts'
 import { V2, fixture, handler } from './helpers.ts'
 
@@ -61,6 +69,17 @@ describe('fixture server speaks archway.kb.v1', () => {
     expect(contractPaths).toContain('/v1/kb/debug/search')
     for (const route of KB_STUDIO_EXTENSION_ROUTES) expect(contractPaths).toContain(route.path)
     for (const gap of KB_GAP_ROUTES) expect(contractPaths).not.toContain(gap.path)
+  })
+
+  it('answers the hub routes with their Studio schemas and refuses bad bodies', () => {
+    expect(KbVaultGraphResponse.safeParse(call('GET', '/v1/kb/graph?lane=evidence').body).success).toBe(true)
+    expect(KbPodsResponse.safeParse(call('GET', '/v1/kb/pods').body).success).toBe(true)
+    expect(KbConnectResponse.safeParse(call('GET', '/v1/kb/connect').body).success).toBe(true)
+    expect(KbIndexResponse.safeParse(call('POST', '/v1/kb/index', { full: true }).body).success).toBe(true)
+    expect(call('GET', '/v1/kb/graph?lane=both').status).toBe(400)
+    expect(call('POST', '/v1/kb/pods/attach', { path: '/srv/pods/northstar-kb', root: 'x' }).status).toBe(400)
+    expect(call('POST', '/v1/kb/pods/attach', { path: 'relative/path' }).body).toEqual({ error: { code: 'invalid_request', message: 'path relative/path must be absolute.' } })
+    expect(call('POST', '/v1/kb/pods/detach', { slug: 'client-alpha' }).status).toBe(404)
   })
 
   it('keeps hydrate inside the token budget', () => {

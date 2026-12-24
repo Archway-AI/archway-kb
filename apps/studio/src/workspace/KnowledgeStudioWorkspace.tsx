@@ -3,11 +3,17 @@
 import { BasesScreen } from '../screens/Bases.tsx'
 import { DebuggerScreen } from '../screens/Debugger.tsx'
 import { EditorScreen } from '../screens/Editor.tsx'
+import { GraphScreen } from '../screens/Graph.tsx'
+import { PodsScreen } from '../screens/Pods.tsx'
+import { ProposalsScreen } from '../screens/Proposals.tsx'
 import { ReaderScreen } from '../screens/Reader.tsx'
 import { StudioRoot } from './StudioRoot.tsx'
 
 export type StudioView =
   | { screen: 'reader'; segments?: string[] }
+  | { screen: 'graph'; focus?: string }
+  | { screen: 'proposals' }
+  | { screen: 'pods' }
   | { screen: 'debug' }
   | { screen: 'bases' }
   | { screen: 'edit'; segments: string[] }
@@ -28,6 +34,9 @@ export function KnowledgeStudioWorkspace({ view, apiBaseUrl = '', linkBase = '' 
   return (
     <StudioRoot apiBaseUrl={apiBaseUrl} linkBase={linkBase}>
       {view.screen === 'reader' ? <ReaderScreen segments={view.segments ?? []} /> : null}
+      {view.screen === 'graph' ? <GraphScreen focus={view.focus} /> : null}
+      {view.screen === 'proposals' ? <ProposalsScreen /> : null}
+      {view.screen === 'pods' ? <PodsScreen /> : null}
       {view.screen === 'debug' ? <DebuggerScreen /> : null}
       {view.screen === 'bases' ? <BasesScreen /> : null}
       {view.screen === 'edit' ? <EditorScreen segments={view.segments} /> : null}

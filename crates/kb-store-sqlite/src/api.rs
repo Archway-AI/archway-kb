@@ -524,6 +524,31 @@ pub struct KbGraphResponse {
     pub edges: Vec<KbGraphEdge>,
 }
 
+/// One document in `GET /v1/kb/graph`, with its degree over the visible edges.
+#[derive(Debug, Clone, Serialize)]
+pub struct KbVaultGraphNode {
+    pub id: String,
+    pub uri: String,
+    pub pod: String,
+    pub title: String,
+    pub lane: Lane,
+    pub lifecycle: Lifecycle,
+    pub doc_type: String,
+    pub inbound_count: u32,
+    pub outbound_count: u32,
+}
+
+/// `GET /v1/kb/graph`: every document the lens may see (up to `limit`, highest
+/// degree first) and only the edges between returned documents.
+#[derive(Debug, Clone, Serialize)]
+pub struct KbVaultGraphResponse {
+    pub contract: &'static str,
+    pub total_nodes: u32,
+    pub truncated: bool,
+    pub nodes: Vec<KbVaultGraphNode>,
+    pub edges: Vec<KbGraphEdge>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct KbProposal {
     pub id: String,

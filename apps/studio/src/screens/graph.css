@@ -1,0 +1,291 @@
+.ks-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ks-graph .ks-page__dek {
+  margin-bottom: 0;
+}
+
+.ks-graph__note {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.ks-graph__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.ks-graph__search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ks-graph__search .ks-input {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+
+.ks-graph__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.ks-graph__toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.ks-graph__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-fill);
+  color: var(--ds-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ks-graph__toggle:hover {
+  background: var(--ds-hover);
+  color: var(--ds-foreground);
+}
+
+.ks-graph__toggle[aria-pressed='true'] {
+  background: var(--ds-accent-soft);
+  border-color: var(--ds-accent-edge);
+  color: var(--ds-foreground);
+  font-weight: 600;
+}
+
+.ks-graph__toggle:focus-visible,
+.ks-graph__neighbor:focus-visible,
+.ks-graph__canvas:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
+.ks-graph__swatch {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--ds-card);
+}
+
+.ks-graph__edge-sample {
+  flex: none;
+  stroke: currentColor;
+  fill: currentColor;
+}
+
+.ks-graph__stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 1rem;
+  align-items: start;
+  min-width: 0;
+}
+
+.ks-graph__viewport {
+  position: relative;
+  min-width: 0;
+}
+
+.ks-graph__canvas-wrap {
+  height: clamp(26rem, 68vh, 50rem);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-subtle);
+  overflow: hidden;
+}
+
+.ks-graph__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.ks-graph__canvas:active {
+  cursor: grabbing;
+}
+
+.ks-graph__zoom {
+  position: absolute;
+  top: 0.625rem;
+  right: 0.625rem;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.ks-graph__zoom .ks-btn {
+  min-height: 2rem;
+  min-width: 2rem;
+  padding: 0 0.5rem;
+  box-shadow: var(--ds-shadow-card);
+}
+
+.ks-graph__inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: clamp(26rem, 68vh, 50rem);
+  overflow-y: auto;
+  font-size: 0.875rem;
+}
+
+.ks-graph__legend ul {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.ks-graph__legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ds-muted);
+}
+
+.ks-graph__legend p {
+  margin: 0 0 0.75rem;
+}
+
+.ks-graph__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.ks-graph__detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ks-graph__detail-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ks-graph__detail-head .ks-btn {
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+}
+
+.ks-graph__uri {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ks-graph__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ks-graph__subhead {
+  margin: 0 0 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ks-graph__count {
+  color: var(--ds-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-graph__neighbors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ks-graph__neighbors li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ks-graph__neighbor {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ks-graph__neighbor:hover {
+  text-decoration: underline;
+}
+
+.ks-graph__detail section p {
+  margin: 0;
+}
+
+@media (max-width: 1023px) {
+  .ks-graph__stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ks-graph__inspector {
+    max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .ks-graph .ks-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+  .ks-graph .ks-kpi {
+    padding: 0.5rem 0.625rem;
+  }
+  .ks-graph .ks-kpi__label {
+    font-size: 0.6875rem;
+  }
+  .ks-graph .ks-kpi__value {
+    font-size: 1.125rem;
+  }
+  .ks-graph__canvas-wrap {
+    height: 62vh;
+    min-height: 20rem;
+  }
+}

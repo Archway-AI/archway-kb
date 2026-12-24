@@ -13,8 +13,24 @@ import {
   KbReadOutput,
   KbSearchInput,
   KbSearchOutput,
+  ProposalDecision,
 } from '@archwayai/kb-contract'
-import { KbDocIndexResponse, KbDocRawResponse, KbRenamePreviewRequest, KbRenamePreviewResponse } from './gaps.ts'
+import {
+  KbConnectResponse,
+  KbDecidedProposal,
+  KbDocIndexResponse,
+  KbDocRawResponse,
+  KbIndexRequest,
+  KbIndexResponse,
+  KbPodAttachRequest,
+  KbPodDetachRequest,
+  KbPodMutationResponse,
+  KbPodsResponse,
+  KbRenamePreviewRequest,
+  KbRenamePreviewResponse,
+  KbVaultGraphResponse,
+  type KbVaultGraphQuery,
+} from './gaps.ts'
 
 export class KbHttpError extends Error {
   readonly status: number
@@ -83,6 +99,24 @@ export function createKbClient(baseUrl = '', fetchImpl: Fetch = (...args) => fet
       gap('GET /v1/kb/docs/{id}/raw', call(KbDocRawResponse, `/v1/kb/docs/${encodeURIComponent(id)}/raw`)),
     previewRename: async (input: z.input<typeof KbRenamePreviewRequest>) =>
       gap('POST /v1/kb/rename/preview', call(KbRenamePreviewResponse, '/v1/kb/rename/preview', post(KbRenamePreviewRequest.parse(input)))),
+    decideProposal: async (id: string, decision: z.input<typeof ProposalDecision>) =>
+      call(KbDecidedProposal, `/v1/kb/proposals/${encodeURIComponent(id)}/decision`, post(ProposalDecision.parse(decision))),
+    vaultGraph: (query: KbVaultGraphQuery = {}) => {
+      const params = new URLSearchParams()
+      if (query.pod) params.set('pod', query.pod)
+      if (query.lane) params.set('lane', query.lane)
+      if (query.limit !== undefined) params.set('limit', String(query.limit))
+      const qs = params.toString()
+      return gap('GET /v1/kb/graph', call(KbVaultGraphResponse, `/v1/kb/graph${qs ? `?${qs}` : ''}`))
+    },
+    listPods: () => gap('GET /v1/kb/pods', call(KbPodsResponse, '/v1/kb/pods')),
+    /** Not wrapped in gap(): a 404 here can be a real refusal the form must show. */
+    attachPod: async (input: z.input<typeof KbPodAttachRequest>) =>
+      call(KbPodMutationResponse, '/v1/kb/pods/attach', post(KbPodAttachRequest.parse(input))),
+    detachPod: async (slug: string) => call(KbPodMutationResponse, '/v1/kb/pods/detach', post(KbPodDetachRequest.parse({ slug }))),
+    triggerIndex: async (full?: boolean) =>
+      gap('POST /v1/kb/index', call(KbIndexResponse, '/v1/kb/index', post(KbIndexRequest.parse(full === undefined ? {} : { full })))),
+    connectSnippets: () => gap('GET /v1/kb/connect', call(KbConnectResponse, '/v1/kb/connect')),
   }
 }
 
