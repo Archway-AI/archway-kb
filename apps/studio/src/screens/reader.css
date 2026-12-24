@@ -1,0 +1,222 @@
+.ks-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ks-finder {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.ks-finder__input {
+  width: 100%;
+}
+
+.ks-finder__results {
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-card);
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.ks-finder__results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.375rem;
+  font-size: 0.875rem;
+  min-width: 0;
+}
+
+.ks-finder__results a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ks-doc-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  min-width: 0;
+}
+
+.ks-doc-header .ks-page__title {
+  font-size: 1.875rem;
+}
+
+.ks-doc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+  min-width: 0;
+}
+
+.ks-doc-actions__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.ks-doc-uri {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+
+.ks-supersedes {
+  margin: 0;
+}
+
+.ks-doc-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ks-doc-section {
+  scroll-margin-top: 4.5rem;
+}
+
+.ks-doc-section h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 1.75rem 0 0.5rem;
+}
+
+.ks-doc-section h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  margin: 1.25rem 0 0.375rem;
+}
+
+.ks-doc-section p,
+.ks-doc-section li {
+  line-height: 1.65;
+}
+
+.ks-broken-link {
+  color: var(--ds-danger);
+  text-decoration: underline wavy color-mix(in oklab, var(--ds-danger) 50%, transparent);
+  cursor: help;
+}
+
+.ks-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.ks-edges {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  font-size: 0.875rem;
+}
+
+.ks-edges ul,
+.ks-doc-actions .ks-edges ul {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ks-edges a {
+  text-decoration: none;
+}
+
+.ks-edges a:hover {
+  text-decoration: underline;
+}
+
+.ks-edges__kind {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ks-edges__empty {
+  margin: 0;
+}
+
+.ks-edges-inline {
+  display: none;
+}
+
+@media (max-width: 1439px) {
+  .ks-edges-inline {
+    display: block;
+    padding: 1rem;
+    border: 1px solid var(--ds-line);
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-card);
+  }
+  .ks-edges-inline .ks-edges {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  }
+}
+
+.ks-home {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.ks-home__pods {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem;
+}
+
+.ks-pod {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ks-pod__kind {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ks-pod__description {
+  font-size: 0.875rem;
+}
+
+.ks-pod__count {
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ks-recent li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}

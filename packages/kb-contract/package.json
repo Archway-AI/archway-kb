@@ -1,0 +1,33 @@
+{
+  "name": "@archwayai/kb-contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The archway.kb.v1 contract: document envelope, pod:// URI boundary guard, MCP tool schemas, HTTP API (OpenAPI 3.1), PostgreSQL 18 FORCE RLS schema and SQLite mirror.",
+  "author": "Archway AI",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema/kb-v1.schema.json": "./schema/kb-v1.schema.json",
+    "./schema/mcp-tools.json": "./schema/mcp-tools.json",
+    "./schema/openapi-kb-v1.json": "./schema/openapi-kb-v1.json",
+    "./sql/*": "./sql/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "generate": "node scripts/generate-schemas.ts",
+    "typecheck": "tsc --noEmit",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.2"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}

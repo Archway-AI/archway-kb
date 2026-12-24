@@ -1,0 +1,6 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "root": false,
+  "files": { "includes": ["src/**", "test/**", "scripts/**", "fixtures/*.ts"] },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+}

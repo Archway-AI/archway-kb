@@ -1,0 +1,425 @@
+/* Archway Knowledge Studio layer over @archwayai/ui (Warm Stone tokens) and @archwayai/docs-ui.
+   Loaded last. Uses --ds-* tokens only; no raw palette values. */
+
+:root {
+  --font-instrument-sans: 'Instrument Sans';
+  --font-geist-mono: 'Geist Mono';
+}
+
+/* App surface: titles use Instrument Sans, even inside docs-ui's docs-surface scope roots. */
+[data-ds-root] {
+  --ds-font-display: var(--ds-font-sans);
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--ds-background);
+  color: var(--ds-foreground);
+  font-family: var(--ds-font-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+a {
+  color: var(--ds-accent);
+}
+
+code,
+pre,
+.ks-mono {
+  font-family: var(--ds-font-mono);
+  font-size: 0.86em;
+}
+
+.ks-app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.ks-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.625rem 1.25rem;
+  background: var(--ds-ground, var(--ds-background));
+  border-bottom: 1px solid var(--ds-line);
+}
+
+.ks-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ds-foreground);
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ks-brand__mark {
+  width: 1.375rem;
+  height: 1.375rem;
+  color: var(--ds-foreground);
+}
+
+.ks-nav {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  min-width: 0;
+  scrollbar-width: none;
+}
+
+.ks-nav__link {
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--ds-radius-pill);
+  color: var(--ds-muted);
+  text-decoration: none;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.ks-nav__link:hover {
+  background: var(--ds-hover);
+  color: var(--ds-foreground);
+}
+
+.ks-nav__link[aria-current='page'] {
+  background: var(--ds-fill);
+  color: var(--ds-foreground);
+  box-shadow: inset 0 0 0 1px var(--ds-line);
+  font-weight: 600;
+}
+
+.ks-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ks-page {
+  max-width: 88rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+  min-width: 0;
+}
+
+.ks-page__title {
+  margin: 0 0 0.25rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ks-page__dek {
+  margin: 0 0 1.25rem;
+  color: var(--ds-muted);
+  max-width: 48rem;
+}
+
+.ks-card {
+  background: var(--ds-card);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-md);
+  box-shadow: var(--ds-shadow-card);
+  padding: 1rem;
+  min-width: 0;
+}
+
+.ks-card__title {
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ds-muted);
+}
+
+.ks-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--ds-radius-pill);
+  border: 1px solid var(--ds-line);
+  background: var(--ds-fill);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.ks-chip__label {
+  color: var(--ds-dim);
+}
+
+.ks-chip__value {
+  color: var(--ds-foreground);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ks-chip[data-tone='success'] {
+  background: var(--ds-success-soft);
+  border-color: transparent;
+}
+.ks-chip[data-tone='success'] .ks-chip__value {
+  color: var(--ds-success);
+}
+.ks-chip[data-tone='warning'] {
+  background: var(--ds-warning-soft);
+  border-color: transparent;
+}
+.ks-chip[data-tone='warning'] .ks-chip__value {
+  color: var(--ds-warning);
+}
+.ks-chip[data-tone='danger'] {
+  background: var(--ds-danger-soft);
+  border-color: transparent;
+}
+.ks-chip[data-tone='danger'] .ks-chip__value {
+  color: var(--ds-danger);
+}
+.ks-chip[data-tone='info'] {
+  background: var(--ds-info-soft);
+  border-color: transparent;
+}
+.ks-chip[data-tone='info'] .ks-chip__value {
+  color: var(--ds-info);
+}
+.ks-chip[data-tone='accent'] {
+  background: var(--ds-accent-soft);
+  border-color: var(--ds-accent-edge);
+}
+.ks-chip[data-tone='accent'] .ks-chip__value {
+  color: var(--ds-accent);
+}
+
+.ks-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.ks-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-line);
+  background: var(--ds-fill);
+  color: var(--ds-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ks-btn:hover {
+  background: var(--ds-hover);
+}
+
+.ks-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ks-btn--primary {
+  background: var(--ds-cta-fill);
+  border-color: transparent;
+  color: var(--ds-cta-label);
+}
+
+.ks-btn--primary:hover {
+  background: var(--ds-brand-hover);
+}
+
+.ks-input,
+.ks-select {
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-line);
+  background: var(--ds-fill);
+  color: var(--ds-foreground);
+  font: inherit;
+  font-size: 0.9375rem;
+  min-width: 0;
+}
+
+.ks-input:focus-visible,
+.ks-select:focus-visible,
+.ks-btn:focus-visible,
+.ks-nav__link:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
+.ks-segmented {
+  display: inline-flex;
+  padding: 0.1875rem;
+  gap: 0.1875rem;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-line);
+  flex-wrap: wrap;
+}
+
+.ks-segmented button {
+  border: 0;
+  background: transparent;
+  color: var(--ds-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  padding: 0.3125rem 0.75rem;
+  border-radius: calc(var(--ds-radius-sm) - 0.125rem);
+  cursor: pointer;
+}
+
+.ks-segmented button[aria-pressed='true'],
+.ks-segmented button[aria-selected='true'] {
+  background: var(--ds-fill);
+  color: var(--ds-foreground);
+  font-weight: 600;
+  box-shadow: var(--ds-shadow-card);
+}
+
+.ks-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-warning-soft);
+  border: 1px solid color-mix(in oklab, var(--ds-warning) 25%, transparent);
+  color: var(--ds-foreground);
+}
+
+.ks-banner strong {
+  color: var(--ds-warning);
+}
+
+.ks-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  color: var(--ds-muted);
+}
+
+.ks-state--error strong {
+  color: var(--ds-danger);
+}
+
+.ks-spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid var(--ds-line);
+  border-top-color: var(--ds-accent);
+  animation: ks-spin 0.8s linear infinite;
+}
+
+@keyframes ks-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ks-dim {
+  color: var(--ds-dim);
+}
+
+.ks-muted {
+  color: var(--ds-muted);
+}
+
+.ks-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ks-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-card);
+}
+
+.ks-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.ks-table th,
+.ks-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--ds-line-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ks-table th.ks-num {
+  text-align: right;
+}
+
+.ks-table thead th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ds-muted);
+  background: var(--ds-subtle);
+  white-space: nowrap;
+}
+
+.ks-table tbody tr:hover {
+  background: var(--ds-subtle);
+}
+
+mark {
+  background: var(--ds-accent-soft);
+  color: var(--ds-foreground);
+  box-shadow: inset 0 -1px 0 var(--ds-accent-edge);
+  border-radius: 0.125rem;
+}
+
+.ks-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .ks-header {
+    padding: 0.5rem 0.75rem;
+    gap: 0.5rem;
+  }
+  .ks-brand__name,
+  .ks-nav__prefix {
+    display: none;
+  }
+  .ks-page {
+    padding: 1rem 0.75rem 2rem;
+  }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "kb-server"
+description = "HTTP JSON + SSE API and stdio MCP server for archway.kb.v1."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+kb-core.workspace = true
+kb-store-sqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+jsonschema.workspace = true
+tower.workspace = true
+http-body-util.workspace = true

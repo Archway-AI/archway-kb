@@ -1,0 +1,24 @@
+[package]
+name = "kb-core"
+description = "archway.kb.v1 Markdown parsing, chunking, linting and atomic rename."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_yaml.workspace = true
+regex.workspace = true
+pulldown-cmark.workspace = true
+rayon.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+time.workspace = true
+similar.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,102 @@
+{
+  "slugs": [
+    { "slug": "archway", "valid": true, "kind": "primary" },
+    { "slug": "globex", "valid": true, "kind": "shared" },
+    { "slug": "northstar-cdp", "valid": true, "kind": "shared" },
+    { "slug": "acme", "valid": true, "kind": "shared" },
+    { "slug": "client-acme", "valid": true, "kind": "shared" },
+    { "slug": "personal", "valid": true, "kind": "personal" },
+    { "slug": "personal-sam", "valid": true, "kind": "personal" },
+    { "slug": "personalsam", "valid": true, "kind": "shared" },
+    { "slug": "a1", "valid": true, "kind": "shared" },
+    { "slug": "Archway", "valid": false },
+    { "slug": "1acme", "valid": false },
+    { "slug": "-acme", "valid": false },
+    { "slug": "acme-", "valid": false },
+    { "slug": "client-", "valid": false },
+    { "slug": "globex--corp", "valid": false },
+    { "slug": "globex_corp", "valid": false },
+    { "slug": "globex.corp", "valid": false },
+    { "slug": "", "valid": false }
+  ],
+  "uris": [
+    { "uri": "pod://archway/law/policies/refunds.md", "valid": true },
+    { "uri": "pod://client-acme/evidence/tickets/2026/t-100.md", "valid": true },
+    { "uri": "pod://personal-sam/law/notes/todo.md", "valid": true },
+    { "uri": "pod://globex/law/brand/voice.md", "valid": true },
+    { "uri": "pod://northstar-cdp/evidence/audits/2026-12.md", "valid": true },
+    { "uri": "pod://acme/law/a.md", "valid": true },
+    { "uri": "pod://vendor-x/law/a.md", "valid": true },
+    { "uri": "pod://archway/law/a", "valid": true },
+    { "uri": "pod://Archway/law/policies/refunds.md", "valid": false },
+    { "uri": "pod://archway/rules/policies/refunds.md", "valid": false },
+    { "uri": "pod://archway/law/../secrets.md", "valid": false },
+    { "uri": "pod://archway/law/./x.md", "valid": false },
+    { "uri": "pod://archway/law//x.md", "valid": false },
+    { "uri": "pod://archway/law/", "valid": false },
+    { "uri": "pod://archway/law/.env", "valid": false },
+    { "uri": "pod://1acme/law/a.md", "valid": false },
+    { "uri": "pod://client-/law/a.md", "valid": false },
+    { "uri": "pod://client-acme-/law/a.md", "valid": false },
+    { "uri": "pod://globex--corp/law/a.md", "valid": false },
+    { "uri": "pod://globex_corp/law/a.md", "valid": false },
+    { "uri": "pod://archway/law/x.md?y=1", "valid": false },
+    { "uri": "https://archway/law/x.md", "valid": false },
+    { "uri": " pod://archway/law/x.md", "valid": false }
+  ],
+  "links": [
+    { "src": "pod://archway/law/a.md", "dst": "pod://archway/evidence/b.md", "allowed": true },
+    { "src": "pod://archway/law/a.md", "dst": "pod://client-acme/law/b.md", "allowed": true },
+    { "src": "pod://archway/law/a.md", "dst": "pod://globex/law/b.md", "allowed": true },
+    { "src": "pod://client-acme/law/a.md", "dst": "pod://client-acme/evidence/b.md", "allowed": true },
+    { "src": "pod://personal-sam/law/a.md", "dst": "pod://personal-sam/law/b.md", "allowed": true },
+    { "src": "pod://vendor-x/law/a.md", "dst": "pod://vendor-x/law/b.md", "allowed": true },
+    { "src": "pod://client-acme/law/a.md", "dst": "pod://archway/law/b.md", "allowed": false },
+    { "src": "pod://globex/law/a.md", "dst": "pod://archway/law/b.md", "allowed": false },
+    { "src": "pod://globex/law/a.md", "dst": "pod://northstar-cdp/law/b.md", "allowed": false },
+    { "src": "pod://client-acme/law/a.md", "dst": "pod://personal-sam/law/b.md", "allowed": false },
+    { "src": "pod://client-acme/law/a.md", "dst": "pod://client-globex/law/b.md", "allowed": false },
+    { "src": "pod://archway/law/a.md", "dst": "pod://personal-sam/law/b.md", "allowed": false },
+    { "src": "pod://archway/law/a.md", "dst": "pod://personal/law/b.md", "allowed": false },
+    { "src": "pod://personal-sam/law/a.md", "dst": "pod://archway/law/b.md", "allowed": false },
+    { "src": "pod://personal-sam/law/a.md", "dst": "pod://client-acme/law/b.md", "allowed": false },
+    { "src": "pod://archway/law/a.md", "dst": "pod://archway/law/../b.md", "allowed": false },
+    { "src": "pod://1acme/law/a.md", "dst": "pod://1acme/law/b.md", "allowed": false },
+    {
+      "src": "pod://globex/law/a.md",
+      "dst": "pod://shopify-docs/law/b.md",
+      "kinds": { "globex": "primary", "shopify-docs": "shared" },
+      "allowed": true
+    },
+    {
+      "src": "pod://shopify-docs/law/a.md",
+      "dst": "pod://globex/law/b.md",
+      "kinds": { "globex": "primary", "shopify-docs": "shared" },
+      "allowed": false
+    },
+    {
+      "src": "pod://archway/law/a.md",
+      "dst": "pod://globex/law/b.md",
+      "kinds": { "archway": "shared", "globex": "primary" },
+      "allowed": false
+    },
+    {
+      "src": "pod://globex/law/a.md",
+      "dst": "pod://archway/law/b.md",
+      "kinds": { "archway": "shared", "globex": "primary" },
+      "allowed": true
+    },
+    {
+      "src": "pod://archway/law/a.md",
+      "dst": "pod://team-notes/law/b.md",
+      "kinds": { "team-notes": "personal" },
+      "allowed": false
+    },
+    {
+      "src": "pod://globex/law/a.md",
+      "dst": "pod://northstar-cdp/law/b.md",
+      "kinds": { "globex": "primary", "northstar-cdp": "primary" },
+      "allowed": false
+    }
+  ]
+}

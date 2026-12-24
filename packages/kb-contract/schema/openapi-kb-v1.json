@@ -1,0 +1,2381 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Archway KB HTTP API",
+    "version": "archway.kb.v1",
+    "description": "Tenancy, principal and clearance come from the bearer token. Every read is filtered by row-level security on org_id."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/v1/kb/search": {
+      "post": {
+        "operationId": "search",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KbSearchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbSearchOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/debug/search": {
+      "post": {
+        "operationId": "debugSearch",
+        "description": "Per-stage scores (BM25, trigram, dense, RRF, rerank) and an optional principal lens. Needs the can_debug capability; filter counts cover only the caller pods.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DebugSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebugSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/docs": {
+      "get": {
+        "operationId": "listDocuments",
+        "description": "Every document in the caller view with gap counts, ordered by pod, lane and path.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbDocList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/docs/{id}": {
+      "get": {
+        "operationId": "readDocument",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuidv7"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbReadOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/docs/{id}/raw": {
+      "get": {
+        "operationId": "readRawDocument",
+        "description": "The source file byte for byte, for lossless editing. Hidden, quarantined, symlinked or secret-bearing files read as 404.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuidv7"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbRawDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file changed since it was indexed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/rename/preview": {
+      "post": {
+        "operationId": "previewRename",
+        "description": "Dry run of the engine rename plan; writes nothing. Changes cover only referrers in the caller view. 403 when to_uri is outside the caller pods.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KbRenamePreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbRenamePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Destination exists, or the move would cross a pod boundary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/bases": {
+      "get": {
+        "operationId": "listBases",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbBasesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/graph/{id}": {
+      "get": {
+        "operationId": "documentGraph",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuidv7"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbGraphResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/hydrate": {
+      "post": {
+        "operationId": "hydrate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KbContextInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbContextOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/proposals": {
+      "get": {
+        "operationId": "listProposals",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStatus"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbProposalList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProposal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KbProposeUpdateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbProposeUpdateOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/proposals/{id}/decision": {
+      "post": {
+        "operationId": "decideProposal",
+        "description": "Needs the can_decide capability.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuidv7"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbProposal"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Proposal already decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Clearance": {
+        "type": "string",
+        "enum": [
+          "general",
+          "confidential",
+          "restricted"
+        ]
+      },
+      "DebugSearchHit": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "chunk_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "breadcrumb": {
+            "type": "string"
+          },
+          "anchor": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/Lane"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
+          },
+          "score": {
+            "type": "number"
+          },
+          "stages": {
+            "type": "object",
+            "properties": {
+              "bm25": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StageScore"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "trigram": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StageScore"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "dense": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StageScore"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "null when no embedding index is installed."
+              },
+              "rrf": {
+                "$ref": "#/components/schemas/StageScore"
+              },
+              "rerank": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StageScore"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "bm25",
+              "trigram",
+              "dense",
+              "rrf",
+              "rerank"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "document_id",
+          "chunk_id",
+          "uri",
+          "title",
+          "breadcrumb",
+          "anchor",
+          "snippet",
+          "lane",
+          "lifecycle",
+          "score",
+          "stages"
+        ],
+        "additionalProperties": false
+      },
+      "DebugSearchRequest": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "intent": {
+            "default": "both",
+            "$ref": "#/components/schemas/Intent"
+          },
+          "as_of": {
+            "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "pods": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodSlug"
+            }
+          },
+          "types": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "limit": {
+            "default": 10,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "lens": {
+            "$ref": "#/components/schemas/PrincipalLens"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "DebugSearchResponse": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "lens": {
+            "$ref": "#/components/schemas/PrincipalLens"
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebugSearchHit"
+            }
+          },
+          "filtered": {
+            "type": "object",
+            "properties": {
+              "clearance": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "scope": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "lifecycle": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "validity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "clearance",
+              "scope",
+              "lifecycle",
+              "validity"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contract",
+          "as_of",
+          "lens",
+          "hits",
+          "filtered"
+        ],
+        "additionalProperties": false
+      },
+      "DeclineCode": {
+        "type": "string",
+        "enum": [
+          "missing_business_rule",
+          "wrong_judgment",
+          "wrong_tone_or_creative",
+          "bad_or_stale_data",
+          "timing_only"
+        ]
+      },
+      "DocRef": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          {
+            "$ref": "#/components/schemas/PodUri"
+          }
+        ]
+      },
+      "EdgeKind": {
+        "type": "string",
+        "enum": [
+          "cites",
+          "supersedes",
+          "governs",
+          "evidence",
+          "related"
+        ]
+      },
+      "Intent": {
+        "type": "string",
+        "enum": [
+          "law",
+          "evidence",
+          "both"
+        ]
+      },
+      "KbBase": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/PodSlug"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PodKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "type": "string"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "document_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "title",
+          "document_count"
+        ],
+        "additionalProperties": false
+      },
+      "KbBasesResponse": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "bases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbBase"
+            }
+          }
+        },
+        "required": [
+          "contract",
+          "bases"
+        ],
+        "additionalProperties": false
+      },
+      "KbContextInput": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "intent": {
+            "default": "law",
+            "$ref": "#/components/schemas/Intent"
+          },
+          "as_of": {
+            "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "token_budget": {
+            "default": 4000,
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 32000
+          },
+          "governs_contracts": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "governs_symbols": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "KbContextItem": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "chunk_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "breadcrumb": {
+            "type": "string"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/Lane"
+          },
+          "text": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "governs_contract",
+              "governs_symbol",
+              "search"
+            ]
+          }
+        },
+        "required": [
+          "document_id",
+          "chunk_id",
+          "uri",
+          "breadcrumb",
+          "lane",
+          "text",
+          "why"
+        ],
+        "additionalProperties": false
+      },
+      "KbContextOutput": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "hydration_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "token_budget": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tokens_used": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbContextItem"
+            }
+          }
+        },
+        "required": [
+          "contract",
+          "hydration_id",
+          "as_of",
+          "token_budget",
+          "tokens_used",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "KbDocList": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "docs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbDocSummary"
+            }
+          }
+        },
+        "required": [
+          "contract",
+          "docs"
+        ],
+        "additionalProperties": false
+      },
+      "KbDocSummary": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "document": {
+            "$ref": "#/components/schemas/KbDocumentMeta"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "dated_headers": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "supersession_phrases": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "broken_links": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Links that do not resolve in the caller view; hidden targets count as broken."
+          },
+          "unnormalized_edges": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "uri",
+          "document",
+          "size_bytes",
+          "dated_headers",
+          "supersession_phrases",
+          "broken_links",
+          "unnormalized_edges",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "KbDocumentMeta": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "pod_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "path": {
+            "$ref": "#/components/schemas/KbPath"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "tldr": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "answers": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "aliases": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/Lane"
+          },
+          "authority": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "clearance": {
+            "$ref": "#/components/schemas/Clearance"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuidv7"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuidv7"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "governs_contracts": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "governs_symbols": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "evidence_refs": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodUri"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "pod_id",
+          "path",
+          "title",
+          "tldr",
+          "answers",
+          "aliases",
+          "type",
+          "lifecycle",
+          "lane",
+          "authority",
+          "scope",
+          "clearance",
+          "valid_from",
+          "valid_until",
+          "supersedes",
+          "superseded_by",
+          "governs_contracts",
+          "governs_symbols",
+          "evidence_refs"
+        ],
+        "additionalProperties": false
+      },
+      "KbError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "KbGraphEdge": {
+        "type": "object",
+        "properties": {
+          "src_document_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "src_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "dst_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EdgeKind"
+          }
+        },
+        "required": [
+          "src_document_id",
+          "src_uri",
+          "dst_uri",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "KbGraphNode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/Lane"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
+          }
+        },
+        "required": [
+          "id",
+          "uri",
+          "title",
+          "lane",
+          "lifecycle"
+        ],
+        "additionalProperties": false
+      },
+      "KbGraphResponse": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "root": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbGraphNode"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbGraphEdge"
+            }
+          }
+        },
+        "required": [
+          "contract",
+          "root",
+          "nodes",
+          "edges"
+        ],
+        "additionalProperties": false
+      },
+      "KbPath": {
+        "type": "string",
+        "maxLength": 512,
+        "pattern": "^[a-z0-9][a-z0-9._-]*(\\/[a-z0-9][a-z0-9._-]*)*$"
+      },
+      "KbProposal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "target_document_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuidv7"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposed_by": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposed_markdown": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodUri"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "decline_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeclineCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "id",
+          "target_document_id",
+          "proposed_by",
+          "title",
+          "proposed_markdown",
+          "rationale",
+          "evidence_refs",
+          "status",
+          "decline_code",
+          "decided_by",
+          "decided_at",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "KbProposalList": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbProposal"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "contract",
+          "proposals",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "KbProposeUpdateInput": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "description": "The document to change. Omit to propose a new document.",
+            "$ref": "#/components/schemas/DocRef"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "proposed_markdown": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 262144
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "evidence_refs": {
+            "default": [],
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodUri"
+            }
+          }
+        },
+        "required": [
+          "proposed_markdown",
+          "rationale"
+        ],
+        "additionalProperties": false
+      },
+      "KbProposeUpdateOutput": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "proposal_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "decline_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeclineCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when status is declined."
+          }
+        },
+        "required": [
+          "contract",
+          "proposal_id",
+          "status",
+          "decline_code"
+        ],
+        "additionalProperties": false
+      },
+      "KbRawDocument": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "Byte-identical source, including frontmatter edges, comments and empty headings."
+          }
+        },
+        "required": [
+          "contract",
+          "id",
+          "uri",
+          "content_sha256",
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "KbReadInput": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/DocRef"
+          },
+          "as_of": {
+            "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "anchor": {
+            "description": "Return only this section.",
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "additionalProperties": false
+      },
+      "KbReadOutput": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "document": {
+            "$ref": "#/components/schemas/KbDocumentMeta"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbSection"
+            }
+          }
+        },
+        "required": [
+          "contract",
+          "uri",
+          "document",
+          "sections"
+        ],
+        "additionalProperties": false
+      },
+      "KbRenameChange": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "1-based line in the referring file as it is now."
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri",
+          "title",
+          "line",
+          "before",
+          "after"
+        ],
+        "additionalProperties": false
+      },
+      "KbRenamePreview": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "from_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "to_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "total_rewrites": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "changes.length: rewritten lines in documents the caller may see."
+          },
+          "affected_files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Distinct uris in changes."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbRenameChange"
+            },
+            "description": "Only referrers in the caller view; hidden referrers are neither listed nor counted."
+          }
+        },
+        "required": [
+          "contract",
+          "from_uri",
+          "to_uri",
+          "total_rewrites",
+          "affected_files",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "KbRenamePreviewInput": {
+        "type": "object",
+        "properties": {
+          "from_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "to_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          }
+        },
+        "required": [
+          "from_uri",
+          "to_uri"
+        ],
+        "additionalProperties": false
+      },
+      "KbSearchHit": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "chunk_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "breadcrumb": {
+            "type": "string"
+          },
+          "anchor": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/Lane"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
+          },
+          "score": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "document_id",
+          "chunk_id",
+          "uri",
+          "title",
+          "breadcrumb",
+          "anchor",
+          "snippet",
+          "lane",
+          "lifecycle",
+          "score"
+        ],
+        "additionalProperties": false
+      },
+      "KbSearchInput": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "intent": {
+            "default": "both",
+            "$ref": "#/components/schemas/Intent"
+          },
+          "as_of": {
+            "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "pods": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodSlug"
+            }
+          },
+          "types": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "limit": {
+            "default": 10,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "KbSearchOutput": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbSearchHit"
+            }
+          }
+        },
+        "required": [
+          "contract",
+          "as_of",
+          "hits"
+        ],
+        "additionalProperties": false
+      },
+      "KbSection": {
+        "type": "object",
+        "properties": {
+          "chunk_id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "ord": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "breadcrumb": {
+            "type": "string"
+          },
+          "anchor": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunk_id",
+          "ord",
+          "breadcrumb",
+          "anchor",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "Lane": {
+        "type": "string",
+        "enum": [
+          "law",
+          "evidence"
+        ]
+      },
+      "Lifecycle": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "proposed",
+          "active",
+          "superseded",
+          "retired"
+        ]
+      },
+      "PodKind": {
+        "type": "string",
+        "enum": [
+          "primary",
+          "shared",
+          "personal"
+        ]
+      },
+      "PodSlug": {
+        "type": "string",
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      "PodUri": {
+        "type": "string",
+        "maxLength": 600,
+        "pattern": "^pod:\\/\\/([a-z][a-z0-9]*(-[a-z0-9]+)*)\\/(law|evidence)\\/([a-z0-9][a-z0-9._-]*(\\/[a-z0-9][a-z0-9._-]*)*)$"
+      },
+      "PrincipalLens": {
+        "type": "object",
+        "properties": {
+          "principal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "scopes": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            }
+          },
+          "clearance": {
+            "$ref": "#/components/schemas/Clearance"
+          }
+        },
+        "required": [
+          "principal",
+          "scopes",
+          "clearance"
+        ],
+        "additionalProperties": false
+      },
+      "ProposalDecision": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "const": "accept"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "decision"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "const": "decline"
+              },
+              "decline_code": {
+                "$ref": "#/components/schemas/DeclineCode"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "decision",
+              "decline_code"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ProposalStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "accepted",
+          "declined",
+          "withdrawn"
+        ]
+      },
+      "Scope": {
+        "type": "string",
+        "pattern": "^(company|team:[a-z0-9][a-z0-9-]{0,62}|personal:[a-z0-9][a-z0-9-]{0,62})$"
+      },
+      "StageScore": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "score": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "rank",
+          "score"
+        ],
+        "additionalProperties": false
+      },
+      "Uuidv7": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      }
+    }
+  }
+}

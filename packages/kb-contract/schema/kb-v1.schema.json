@@ -1,0 +1,1448 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.archwayai.com/kb/v1/kb-v1.schema.json",
+  "title": "archway.kb.v1",
+  "$defs": {
+    "Clearance": {
+      "type": "string",
+      "enum": [
+        "general",
+        "confidential",
+        "restricted"
+      ]
+    },
+    "DebugSearchHit": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "chunk_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "title": {
+          "type": "string"
+        },
+        "breadcrumb": {
+          "type": "string"
+        },
+        "anchor": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "lane": {
+          "$ref": "#/$defs/Lane"
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/Lifecycle"
+        },
+        "score": {
+          "type": "number"
+        },
+        "stages": {
+          "type": "object",
+          "properties": {
+            "bm25": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StageScore"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "trigram": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StageScore"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dense": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StageScore"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "null when no embedding index is installed."
+            },
+            "rrf": {
+              "$ref": "#/$defs/StageScore"
+            },
+            "rerank": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StageScore"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "bm25",
+            "trigram",
+            "dense",
+            "rrf",
+            "rerank"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "document_id",
+        "chunk_id",
+        "uri",
+        "title",
+        "breadcrumb",
+        "anchor",
+        "snippet",
+        "lane",
+        "lifecycle",
+        "score",
+        "stages"
+      ],
+      "additionalProperties": false
+    },
+    "DebugSearchRequest": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "intent": {
+          "default": "both",
+          "$ref": "#/$defs/Intent"
+        },
+        "as_of": {
+          "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "pods": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PodSlug"
+          }
+        },
+        "types": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+          }
+        },
+        "limit": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "lens": {
+          "$ref": "#/$defs/PrincipalLens"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "DebugSearchResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "lens": {
+          "$ref": "#/$defs/PrincipalLens"
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DebugSearchHit"
+          }
+        },
+        "filtered": {
+          "type": "object",
+          "properties": {
+            "clearance": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "scope": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "lifecycle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "validity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "clearance",
+            "scope",
+            "lifecycle",
+            "validity"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contract",
+        "as_of",
+        "lens",
+        "hits",
+        "filtered"
+      ],
+      "additionalProperties": false
+    },
+    "DeclineCode": {
+      "type": "string",
+      "enum": [
+        "missing_business_rule",
+        "wrong_judgment",
+        "wrong_tone_or_creative",
+        "bad_or_stale_data",
+        "timing_only"
+      ]
+    },
+    "DocRef": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        {
+          "$ref": "#/$defs/PodUri"
+        }
+      ]
+    },
+    "EdgeKind": {
+      "type": "string",
+      "enum": [
+        "cites",
+        "supersedes",
+        "governs",
+        "evidence",
+        "related"
+      ]
+    },
+    "Intent": {
+      "type": "string",
+      "enum": [
+        "law",
+        "evidence",
+        "both"
+      ]
+    },
+    "KbBase": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "slug": {
+          "$ref": "#/$defs/PodSlug"
+        },
+        "kind": {
+          "$ref": "#/$defs/PodKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "document_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "kind",
+        "title",
+        "document_count"
+      ],
+      "additionalProperties": false
+    },
+    "KbBasesResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "bases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbBase"
+          }
+        }
+      },
+      "required": [
+        "contract",
+        "bases"
+      ],
+      "additionalProperties": false
+    },
+    "KbContextInput": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "intent": {
+          "default": "law",
+          "$ref": "#/$defs/Intent"
+        },
+        "as_of": {
+          "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "token_budget": {
+          "default": 4000,
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 32000
+        },
+        "governs_contracts": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "governs_symbols": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "KbContextItem": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "chunk_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "breadcrumb": {
+          "type": "string"
+        },
+        "lane": {
+          "$ref": "#/$defs/Lane"
+        },
+        "text": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "governs_contract",
+            "governs_symbol",
+            "search"
+          ]
+        }
+      },
+      "required": [
+        "document_id",
+        "chunk_id",
+        "uri",
+        "breadcrumb",
+        "lane",
+        "text",
+        "why"
+      ],
+      "additionalProperties": false
+    },
+    "KbContextOutput": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "hydration_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "token_budget": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "tokens_used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbContextItem"
+          }
+        }
+      },
+      "required": [
+        "contract",
+        "hydration_id",
+        "as_of",
+        "token_budget",
+        "tokens_used",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "KbDocList": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "docs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbDocSummary"
+          }
+        }
+      },
+      "required": [
+        "contract",
+        "docs"
+      ],
+      "additionalProperties": false
+    },
+    "KbDocSummary": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "document": {
+          "$ref": "#/$defs/KbDocumentMeta"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "dated_headers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "supersession_phrases": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "broken_links": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Links that do not resolve in the caller view; hidden targets count as broken."
+        },
+        "unnormalized_edges": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "uri",
+        "document",
+        "size_bytes",
+        "dated_headers",
+        "supersession_phrases",
+        "broken_links",
+        "unnormalized_edges",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "KbDocumentMeta": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "pod_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "path": {
+          "$ref": "#/$defs/KbPath"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "tldr": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "answers": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "aliases": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/Lifecycle"
+        },
+        "lane": {
+          "$ref": "#/$defs/Lane"
+        },
+        "authority": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "clearance": {
+          "$ref": "#/$defs/Clearance"
+        },
+        "valid_from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "valid_until": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "supersedes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuidv7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "superseded_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuidv7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "governs_contracts": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "governs_symbols": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "evidence_refs": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PodUri"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "pod_id",
+        "path",
+        "title",
+        "tldr",
+        "answers",
+        "aliases",
+        "type",
+        "lifecycle",
+        "lane",
+        "authority",
+        "scope",
+        "clearance",
+        "valid_from",
+        "valid_until",
+        "supersedes",
+        "superseded_by",
+        "governs_contracts",
+        "governs_symbols",
+        "evidence_refs"
+      ],
+      "additionalProperties": false
+    },
+    "KbError": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "KbGraphEdge": {
+      "type": "object",
+      "properties": {
+        "src_document_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "src_uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "dst_uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        }
+      },
+      "required": [
+        "src_document_id",
+        "src_uri",
+        "dst_uri",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "KbGraphNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lane": {
+          "$ref": "#/$defs/Lane"
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/Lifecycle"
+        }
+      },
+      "required": [
+        "id",
+        "uri",
+        "title",
+        "lane",
+        "lifecycle"
+      ],
+      "additionalProperties": false
+    },
+    "KbGraphResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "root": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbGraphNode"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbGraphEdge"
+          }
+        }
+      },
+      "required": [
+        "contract",
+        "root",
+        "nodes",
+        "edges"
+      ],
+      "additionalProperties": false
+    },
+    "KbPath": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^[a-z0-9][a-z0-9._-]*(\\/[a-z0-9][a-z0-9._-]*)*$"
+    },
+    "KbProposal": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "target_document_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuidv7"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proposed_by": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "proposed_markdown": {
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PodUri"
+          }
+        },
+        "status": {
+          "$ref": "#/$defs/ProposalStatus"
+        },
+        "decline_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeclineCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decided_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "id",
+        "target_document_id",
+        "proposed_by",
+        "title",
+        "proposed_markdown",
+        "rationale",
+        "evidence_refs",
+        "status",
+        "decline_code",
+        "decided_by",
+        "decided_at",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "KbProposalList": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbProposal"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "contract",
+        "proposals",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "KbProposeUpdateInput": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "description": "The document to change. Omit to propose a new document.",
+          "$ref": "#/$defs/DocRef"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "proposed_markdown": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "evidence_refs": {
+          "default": [],
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PodUri"
+          }
+        }
+      },
+      "required": [
+        "proposed_markdown",
+        "rationale"
+      ],
+      "additionalProperties": false
+    },
+    "KbProposeUpdateOutput": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "proposal_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "status": {
+          "$ref": "#/$defs/ProposalStatus"
+        },
+        "decline_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeclineCode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set only when status is declined."
+        }
+      },
+      "required": [
+        "contract",
+        "proposal_id",
+        "status",
+        "decline_code"
+      ],
+      "additionalProperties": false
+    },
+    "KbRawDocument": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "markdown": {
+          "type": "string",
+          "description": "Byte-identical source, including frontmatter edges, comments and empty headings."
+        }
+      },
+      "required": [
+        "contract",
+        "id",
+        "uri",
+        "content_sha256",
+        "markdown"
+      ],
+      "additionalProperties": false
+    },
+    "KbReadInput": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/DocRef"
+        },
+        "as_of": {
+          "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "anchor": {
+          "description": "Return only this section.",
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "additionalProperties": false
+    },
+    "KbReadOutput": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "document": {
+          "$ref": "#/$defs/KbDocumentMeta"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbSection"
+          }
+        }
+      },
+      "required": [
+        "contract",
+        "uri",
+        "document",
+        "sections"
+      ],
+      "additionalProperties": false
+    },
+    "KbRenameChange": {
+      "type": "object",
+      "properties": {
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "title": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1-based line in the referring file as it is now."
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri",
+        "title",
+        "line",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    "KbRenamePreview": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "from_uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "to_uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "total_rewrites": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "changes.length: rewritten lines in documents the caller may see."
+        },
+        "affected_files": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Distinct uris in changes."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbRenameChange"
+          },
+          "description": "Only referrers in the caller view; hidden referrers are neither listed nor counted."
+        }
+      },
+      "required": [
+        "contract",
+        "from_uri",
+        "to_uri",
+        "total_rewrites",
+        "affected_files",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "KbRenamePreviewInput": {
+      "type": "object",
+      "properties": {
+        "from_uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "to_uri": {
+          "$ref": "#/$defs/PodUri"
+        }
+      },
+      "required": [
+        "from_uri",
+        "to_uri"
+      ],
+      "additionalProperties": false
+    },
+    "KbSearchHit": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "chunk_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "uri": {
+          "$ref": "#/$defs/PodUri"
+        },
+        "title": {
+          "type": "string"
+        },
+        "breadcrumb": {
+          "type": "string"
+        },
+        "anchor": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "lane": {
+          "$ref": "#/$defs/Lane"
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/Lifecycle"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "document_id",
+        "chunk_id",
+        "uri",
+        "title",
+        "breadcrumb",
+        "anchor",
+        "snippet",
+        "lane",
+        "lifecycle",
+        "score"
+      ],
+      "additionalProperties": false
+    },
+    "KbSearchInput": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "intent": {
+          "default": "both",
+          "$ref": "#/$defs/Intent"
+        },
+        "as_of": {
+          "description": "Read the knowledge base as it stood at this instant. Defaults to now.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "pods": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PodSlug"
+          }
+        },
+        "types": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+          }
+        },
+        "limit": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "KbSearchOutput": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "archway.kb.v1"
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KbSearchHit"
+          }
+        }
+      },
+      "required": [
+        "contract",
+        "as_of",
+        "hits"
+      ],
+      "additionalProperties": false
+    },
+    "KbSection": {
+      "type": "object",
+      "properties": {
+        "chunk_id": {
+          "$ref": "#/$defs/Uuidv7"
+        },
+        "ord": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "breadcrumb": {
+          "type": "string"
+        },
+        "anchor": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "chunk_id",
+        "ord",
+        "breadcrumb",
+        "anchor",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "Lane": {
+      "type": "string",
+      "enum": [
+        "law",
+        "evidence"
+      ]
+    },
+    "Lifecycle": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "proposed",
+        "active",
+        "superseded",
+        "retired"
+      ]
+    },
+    "PodKind": {
+      "type": "string",
+      "enum": [
+        "primary",
+        "shared",
+        "personal"
+      ]
+    },
+    "PodSlug": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "PodUri": {
+      "type": "string",
+      "maxLength": 600,
+      "pattern": "^pod:\\/\\/([a-z][a-z0-9]*(-[a-z0-9]+)*)\\/(law|evidence)\\/([a-z0-9][a-z0-9._-]*(\\/[a-z0-9][a-z0-9._-]*)*)$"
+    },
+    "PrincipalLens": {
+      "type": "object",
+      "properties": {
+        "principal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "scopes": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Scope"
+          }
+        },
+        "clearance": {
+          "$ref": "#/$defs/Clearance"
+        }
+      },
+      "required": [
+        "principal",
+        "scopes",
+        "clearance"
+      ],
+      "additionalProperties": false
+    },
+    "ProposalDecision": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "decision": {
+              "type": "string",
+              "const": "accept"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "decision"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "decision": {
+              "type": "string",
+              "const": "decline"
+            },
+            "decline_code": {
+              "$ref": "#/$defs/DeclineCode"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "decision",
+            "decline_code"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ProposalStatus": {
+      "type": "string",
+      "enum": [
+        "open",
+        "accepted",
+        "declined",
+        "withdrawn"
+      ]
+    },
+    "Scope": {
+      "type": "string",
+      "pattern": "^(company|team:[a-z0-9][a-z0-9-]{0,62}|personal:[a-z0-9][a-z0-9-]{0,62})$"
+    },
+    "StageScore": {
+      "type": "object",
+      "properties": {
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "rank",
+        "score"
+      ],
+      "additionalProperties": false
+    },
+    "Uuidv7": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
+  }
+}

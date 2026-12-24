@@ -1,0 +1,6 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+
+overrides:
+  update-browserslist-db: "1.4.0"

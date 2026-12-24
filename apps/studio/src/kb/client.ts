@@ -1,0 +1,89 @@
+import type { z } from 'zod'
+import {
+  DebugSearchRequest,
+  DebugSearchResponse,
+  KbBasesResponse,
+  KbContextInput,
+  KbContextOutput,
+  KbError,
+  KbGraphResponse,
+  KbProposalList,
+  KbProposeUpdateInput,
+  KbProposeUpdateOutput,
+  KbReadOutput,
+  KbSearchInput,
+  KbSearchOutput,
+} from '@archwayai/kb-contract'
+import { KbDocIndexResponse, KbDocRawResponse, KbRenamePreviewRequest, KbRenamePreviewResponse } from './gaps.ts'
+
+export class KbHttpError extends Error {
+  readonly status: number
+  readonly code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.name = 'KbHttpError'
+    this.status = status
+    this.code = code
+  }
+}
+
+type Fetch = typeof fetch
+
+/** Error code for a 404 on a draft route from gaps.ts: the server predates it. */
+export const GAP_ROUTE_MISSING = 'gap_route_missing'
+
+/**
+ * The one way Studio reaches the knowledge base. Requests are parsed with the contract's input
+ * schemas before they leave, responses with its output schemas when they arrive, so every screen
+ * works with trusted, typed data.
+ */
+export function createKbClient(baseUrl = '', fetchImpl: Fetch = (...args) => fetch(...args)) {
+  const root = baseUrl.replace(/\/+$/, '')
+
+  async function call<S extends z.ZodType>(schema: S, path: string, init?: RequestInit): Promise<z.infer<S>> {
+    const res = await fetchImpl(`${root}${path}`, {
+      ...init,
+      headers: { accept: 'application/json', ...(init?.body ? { 'content-type': 'application/json' } : {}) },
+    })
+    const body: unknown = await res.json().catch(() => null)
+    if (!res.ok) {
+      const err = KbError.safeParse(body)
+      throw err.success
+        ? new KbHttpError(res.status, err.data.error.code, err.data.error.message)
+        : new KbHttpError(res.status, `http_${res.status}`, res.statusText || 'Request failed')
+    }
+    return schema.parse(body)
+  }
+
+  const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
+
+  /** A draft route from gaps.ts. A 404 means the server predates it, so callers can fall back. */
+  const gap = <T>(route: string, request: Promise<T>) =>
+    request.catch((e: unknown) => {
+      throw e instanceof KbHttpError && e.status === 404 ? new KbHttpError(404, GAP_ROUTE_MISSING, route) : e
+    })
+
+  return {
+    search: async (input: z.input<typeof KbSearchInput>) =>
+      call(KbSearchOutput, '/v1/kb/search', post(KbSearchInput.parse(input))),
+    debugSearch: async (input: z.input<typeof DebugSearchRequest>) =>
+      call(DebugSearchResponse, '/v1/kb/debug/search', post(DebugSearchRequest.parse(input))),
+    readDocument: (id: string) => call(KbReadOutput, `/v1/kb/docs/${encodeURIComponent(id)}`),
+    listBases: () => call(KbBasesResponse, '/v1/kb/bases'),
+    documentGraph: (id: string, depth = 1) =>
+      call(KbGraphResponse, `/v1/kb/graph/${encodeURIComponent(id)}?depth=${depth}`),
+    hydrate: async (input: z.input<typeof KbContextInput>) =>
+      call(KbContextOutput, '/v1/kb/hydrate', post(KbContextInput.parse(input))),
+    listProposals: () => call(KbProposalList, '/v1/kb/proposals'),
+    createProposal: async (input: z.input<typeof KbProposeUpdateInput>) =>
+      call(KbProposeUpdateOutput, '/v1/kb/proposals', post(KbProposeUpdateInput.parse(input))),
+    /** Draft routes, not in archway.kb.v1. See gaps.ts. */
+    listDocs: () => gap('GET /v1/kb/docs', call(KbDocIndexResponse, '/v1/kb/docs')),
+    readDocRaw: (id: string) =>
+      gap('GET /v1/kb/docs/{id}/raw', call(KbDocRawResponse, `/v1/kb/docs/${encodeURIComponent(id)}/raw`)),
+    previewRename: async (input: z.input<typeof KbRenamePreviewRequest>) =>
+      gap('POST /v1/kb/rename/preview', call(KbRenamePreviewResponse, '/v1/kb/rename/preview', post(KbRenamePreviewRequest.parse(input)))),
+  }
+}
+
+export type KbClient = ReturnType<typeof createKbClient>

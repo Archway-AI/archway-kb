@@ -1,0 +1,32 @@
+{
+  "schema": "archway.console-app.v1",
+  "appSlug": "knowledge",
+  "displayName": "Archway Knowledge Studio",
+  "category": "content",
+  "tier": 1,
+  "launcherOrder": 70,
+  "storeScope": "optional",
+  "surfaces": {
+    "studioUrl": "https://knowledge.archwayai.com",
+    "apiBaseUrl": "https://knowledge.archwayai.com",
+    "healthPath": "/healthz",
+    "readyPath": "/readyz"
+  },
+  "auth": {
+    "mode": "oidc_jwt_v1",
+    "actorKinds": ["person"],
+    "allowedRoles": ["owner", "admin", "member", "viewer"],
+    "roleMap": {
+      "owner": "operator",
+      "admin": "operator",
+      "member": "read_only",
+      "viewer": "read_only"
+    }
+  },
+  "deepLinks": {
+    "reader": "/",
+    "retrieval_debugger": "/debug",
+    "governance_bases": "/bases"
+  },
+  "pairedApps": []
+}

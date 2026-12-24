@@ -1,0 +1,35 @@
+{
+  "name": "@archwayai/kb-codemods",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deterministic, idempotent, zero-LLM codemods that repair Markdown wiki pathologies and migrate it into the archway.kb.v1 pod layout.",
+  "author": "Archway AI",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "archway-kb-codemods": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "biome lint --error-on-warnings .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "fixture": "node scripts/generate-vault.ts",
+    "bench": "node scripts/bench.ts"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@archwayai/kb-contract": "workspace:*",
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

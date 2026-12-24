@@ -1,0 +1,59 @@
+{
+  "name": "@archwayai/kb-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Archway Knowledge Studio: browser workspace over the archway.kb.v1 HTTP contract.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/workspace/index.ts",
+    "./console-app.manifest.json": "./console-app.manifest.json"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 4110",
+    "dev:demo": "node scripts/dev-demo.ts",
+    "fixture": "node fixture/server.ts",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 4110",
+    "lint": "eslint --max-warnings=0 .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node e2e/smoke.ts",
+    "start:demo": "node scripts/dev-demo.ts --prod",
+    "check:runtime-api-url": "node scripts/check-runtime-api-url.ts"
+  },
+  "dependencies": {
+    "@archwayai/docs-ui": "1.3.0",
+    "@archwayai/kb-contract": "workspace:*",
+    "@archwayai/ui": "0.3.0",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.4",
+    "@fontsource/geist-mono": "^5.3.1",
+    "@fontsource/instrument-sans": "^5.3.1",
+    "lucide-react": "1.95.0",
+    "next": "16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@next/eslint-plugin-next": "^16.5.3",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "playwright-core": "1.66.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

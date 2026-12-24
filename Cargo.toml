@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = ["crates/kb-core", "crates/kb-store-sqlite", "crates/kb-server", "crates/kb-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/Archway-AI/archway-kb"
+
+[workspace.dependencies]
+kb-core = { path = "crates/kb-core" }
+kb-store-sqlite = { path = "crates/kb-store-sqlite" }
+kb-server = { path = "crates/kb-server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+regex = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
+rayon = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v7"] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+similar = "2"
+toml = "0.9"
+rusqlite = { version = "0.44", features = ["bundled"] }
+sqlite-vec = "0.1.9"
+ureq = { version = "3", default-features = false, features = ["json"] }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-std", "io-util", "net", "signal"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+clap = { version = "4", features = ["derive"] }
+tempfile = "3"
+jsonschema = { version = "0.33", default-features = false }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

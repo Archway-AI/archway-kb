@@ -1,0 +1,22 @@
+[package]
+name = "kb-store-sqlite"
+description = "Single-file SQLite store (FTS5 BM25 + sqlite-vec) for the archway.kb.v1 eight-table mirror."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+kb-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+sqlite-vec.workspace = true
+ureq.workspace = true
+rayon.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+jsonschema.workspace = true

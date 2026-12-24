@@ -1,0 +1,25 @@
+[package]
+name = "kb-cli"
+description = "archway-kb: single-binary CLI for archway.kb.v1 vaults."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "archway-kb"
+path = "src/main.rs"
+
+[dependencies]
+kb-core.workspace = true
+kb-store-sqlite.workspace = true
+kb-server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+axum.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

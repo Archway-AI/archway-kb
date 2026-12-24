@@ -1,0 +1,56 @@
+[
+  {
+    "all_ok": true,
+    "max_ms": 209.565958,
+    "name": "lint --json",
+    "p50_ms": 57.296292,
+    "p95_ms": 65.210833,
+    "peak_rss_mb": 89.921875,
+    "runs": 20
+  },
+  {
+    "all_ok": true,
+    "max_ms": 6098.993917,
+    "name": "index --full (lexical)",
+    "p50_ms": 6098.993917,
+    "p95_ms": 6098.993917,
+    "peak_rss_mb": 130.390625,
+    "runs": 1
+  },
+  {
+    "all_ok": true,
+    "max_ms": 44.576417,
+    "name": "index (incremental, 1 file)",
+    "p50_ms": 36.103292,
+    "p95_ms": 41.454666,
+    "peak_rss_mb": 13.671875,
+    "runs": 20
+  },
+  {
+    "all_ok": true,
+    "max_ms": 27.608791,
+    "name": "search (lexical floor, D-bm25)",
+    "p50_ms": 21.224459,
+    "p95_ms": 24.639000000000003,
+    "peak_rss_mb": 9.3125,
+    "runs": 100
+  },
+  {
+    "all_ok": true,
+    "max_ms": 7922.727833,
+    "name": "index --full (hybrid, stub embedder)",
+    "p50_ms": 7922.727833,
+    "p95_ms": 7922.727833,
+    "peak_rss_mb": 154.046875,
+    "runs": 1
+  },
+  {
+    "all_ok": true,
+    "max_ms": 117.00625000000001,
+    "name": "search (hybrid BM25 + dense RRF)",
+    "p50_ms": 47.702124999999995,
+    "p95_ms": 71.11308399999999,
+    "peak_rss_mb": 15.4375,
+    "runs": 100
+  }
+]
