@@ -34,7 +34,9 @@ pub fn call_tool(app: &App, who: &PrincipalConfig, name: &str, args: Value) -> K
         }
         "kb_propose_update" => {
             let input = parse::<KbProposeUpdateInput>(args)?;
-            ok(app.with(who, |s, l, _| s.propose(l, &app.config, input)))
+            ok(app
+                .config()
+                .and_then(|cfg| app.with(who, |s, l, _| s.propose(l, &cfg, input))))
         }
         other => Err(KbError::BadRequest(format!("unknown tool {other:?}"))),
     }

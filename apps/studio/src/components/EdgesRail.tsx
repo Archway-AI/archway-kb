@@ -4,6 +4,7 @@ import Link from 'next/link'
 import type { z } from 'zod'
 import { EDGE_KINDS, type KbGraphResponse } from '@archwayai/kb-contract'
 import { uriSegments } from '../kb/paths.ts'
+import { LocalGraphCard } from './LocalGraphCard.tsx'
 
 type Graph = z.infer<typeof KbGraphResponse>
 
@@ -26,7 +27,7 @@ function group(items: EdgeItem[]) {
 }
 
 /** Typed backlinks (edges that point here) and outbound edges, grouped by archway.kb.v1 edge kind. */
-export function EdgesRail({ graph, uri, href }: { graph: Graph; uri: string; href: (p: string) => string }) {
+export function EdgesRail({ graph, uri, href, navigate }: { graph: Graph; uri: string; href: (p: string) => string; navigate?: (path: string) => void }) {
   const title = new Map(graph.nodes.map((n) => [n.uri, n.title]))
   const inbound = graph.edges.filter((e) => e.dst_uri === uri && e.src_uri !== uri).map((e) => ({ uri: e.src_uri, title: title.get(e.src_uri) ?? e.src_uri, kind: e.kind }))
   const outbound = graph.edges.filter((e) => e.src_uri === uri && e.dst_uri !== uri).map((e) => ({ uri: e.dst_uri, title: title.get(e.dst_uri) ?? e.dst_uri, kind: e.kind }))
@@ -55,6 +56,10 @@ export function EdgesRail({ graph, uri, href }: { graph: Graph; uri: string; hre
 
   return (
     <div className="ks-edges" aria-label="Typed edges">
+      <section className="ks-edges__graph">
+        <h3 className="ks-card__title">Local graph</h3>
+        <LocalGraphCard graph={graph} uri={uri} href={href} navigate={navigate} />
+      </section>
       <section>
         <h3 className="ks-card__title">Backlinks</h3>
         {list(inbound, 'in', 'backlink')}

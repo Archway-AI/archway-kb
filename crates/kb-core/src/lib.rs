@@ -9,6 +9,7 @@ pub mod chunk;
 pub mod config;
 pub mod embed;
 pub mod frontmatter;
+pub mod hub;
 pub mod ids;
 pub mod links;
 pub mod lint;

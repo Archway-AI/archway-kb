@@ -12,7 +12,7 @@ Apache-2.0 · Single binary, zero infrastructure · Works offline (BM25 lexical 
 | SQLite index | `crates/kb-store-sqlite` | Local, single-file FTS5 BM25 index with optional `sqlite-vec` dense vectors, rebuilt from Git at any time |
 | PostgreSQL 18 schema | `packages/kb-contract/sql/` | The same minimal 8-table schema for shared deployments, with `FORCE ROW LEVEL SECURITY`, `uuidv7()`, `tsvector` + `pg_trgm` and optional `halfvec` |
 | 4-tool MCP server | `archway-kb mcp` | `kb_search`, `kb_read`, `kb_context`, `kb_propose_update` for Claude Code, Codex, Cursor or any MCP client |
-| Browser Knowledge Studio | `apps/studio/` | Reader, retrieval and principal-lens debugger, hygiene queues and a safe editor, over `archway-kb serve` |
+| Browser Knowledge Studio | `apps/studio/` | Reader, link Graph, Proposals review, Pods management, retrieval and principal-lens debugger, hygiene queues and a safe editor, over `archway-kb serve` |
 | Contract and codemods | `packages/kb-contract`, `packages/kb-codemods` | Zod/OpenAPI/MCP schemas, and offline codemods that migrate an existing Markdown wiki into pods |
 
 ---
@@ -59,7 +59,7 @@ archway-kb connect codex                             # prints [mcp_servers.archw
 
 Each `connect` also prints an 8-line snippet for `AGENTS.md` / `CLAUDE.md` telling the agent to read with `kb_context` / `kb_search` / `kb_read` and to change knowledge only through `kb_propose_update`.
 
-**Agents vs humans.** Agents use MCP (`archway-kb mcp`, which is what `connect` configures). People use Studio: `archway-kb serve` (HTTP on `127.0.0.1:7317`), then `KB_API_URL=http://127.0.0.1:7317 pnpm --filter @archwayai/kb-studio dev` for the reader, retrieval debugger, hygiene queues and safe editor on `127.0.0.1:4110`.
+**Agents vs humans.** Agents use MCP (`archway-kb mcp`, which is what `connect` configures). People use Studio: `archway-kb serve` (HTTP on `127.0.0.1:7317`), then `KB_API_URL=http://127.0.0.1:7317 pnpm --filter @archwayai/kb-studio dev` for the reader, link graph, proposal review, pod management, retrieval debugger, hygiene queues and safe editor on `127.0.0.1:4110`.
 
 Commands without `--vault` resolve the vault from `ARCHWAY_KB_VAULT`, then `./archway-kb.toml` in the current directory, then `default_vault` in `~/.config/archway-kb/config.toml` (or `$XDG_CONFIG_HOME`, or `ARCHWAY_KB_CONFIG`), then `.`. Only `init --set-default` writes that file.
 

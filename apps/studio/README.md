@@ -4,7 +4,10 @@ Browser workspace over the `archway.kb.v1` HTTP contract (`packages/kb-contract/
 
 | Route | Screen |
 | --- | --- |
-| `/`, `/doc/<pod>/<lane>/<path>` | Reader: typed frontmatter chips, supersession banner, typed backlinks and outbound edges |
+| `/`, `/doc/<pod>/<lane>/<path>` | Reader: typed frontmatter chips, supersession banner, typed backlinks and outbound edges, and a 1-hop local graph |
+| `/graph`, `/graph?focus=<uri>` | Graph: the whole-vault link graph on a Canvas force layout, clustered and colored by pod, with pod, lane, edge-kind and orphan filters, search, and an inspector |
+| `/proposals` | Proposals: status tabs, a line diff of each proposal against the current source, and Accept or Decline with one of the five decline codes |
+| `/pods` | Pods: mounted pods with kind, origin and counts; for operators, re-index, attach and detach, plus copy-ready MCP snippets for Claude Code, Codex and Cursor |
 | `/debug` | Retrieval and Principal Lens Debugger: BM25, dense, RRF and rerank (unused by default: no reranker ships) per hit, exclusions, `hydrate` context pack |
 | `/bases` | Governance Bases: six saved hygiene queues on `DsDataTable` |
 | `/edit/<pod>/<lane>/<path>` | Safe Editor (CodeMirror 6, live schema lint) and Atomic Rename dry run |
@@ -35,7 +38,9 @@ Studio calls only `/v1/kb/*`. The route handler `src/app/v1/kb/[...path]/route.t
 
 Every request and response is parsed with the `@archwayai/kb-contract` Zod schemas (`src/kb/client.ts`). Edits and renames never write: they file `kb_propose_update` proposals, and the Rust engine applies them.
 
-Three routes Studio needs are not in the frozen contract. They live in `src/kb/gaps.ts`:
+Studio also uses `POST /v1/kb/proposals/{id}/decision` from the contract, and these routes that are not in it yet, listed in `KB_GAP_ROUTES` in `src/kb/gaps.ts`: `GET /v1/kb/graph`, `GET /v1/kb/pods`, `POST /v1/kb/pods/attach`, `POST /v1/kb/pods/detach`, `POST /v1/kb/index` and `GET /v1/kb/connect`. A server without one gets an explanatory state on that screen.
+
+Three routes Studio needs were drafted here first and are now in the contract. Their schemas live in `src/kb/gaps.ts`:
 
 - `GET /v1/kb/docs`: the document index with body-derived hygiene facts. A server without it gets an explanatory empty state, not a crash.
 - `GET /v1/kb/docs/{id}/raw`: the exact source file, so the editor keeps frontmatter `edges:` and empty headings. A server without it gets Markdown rebuilt from sections and outbound graph edges, with a banner that says so.

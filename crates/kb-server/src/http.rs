@@ -1,6 +1,6 @@
 //! HTTP JSON API from `openapi-kb-v1.json`, plus `GET /v1/kb/events` (SSE) for live reload.
 
-use crate::App;
+use crate::{App, connect};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, Request, State};
@@ -11,11 +11,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::Stream;
 use kb_core::config::{Config, PrincipalConfig};
+use kb_core::hub::AttachRequest;
+use kb_core::model::{CONTRACT, Lane, PodKind};
 use kb_store_sqlite::api::*;
-use kb_store_sqlite::ingest::{IndexMode, state_path};
-use serde::Deserialize;
+use kb_store_sqlite::ingest::{IndexMode, IndexReport};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::sync::broadcast;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
@@ -105,7 +109,10 @@ fn refuse(code: StatusCode, kind: &str, message: &str) -> Response {
 /// `Origin` still may not mutate. Bodies must be `application/json`, which a
 /// cross-site form or `text/plain` simple request cannot send without a preflight.
 async fn guard(State(h): State<Http>, req: Request, next: Next) -> Response {
-    let tokenless = !has_tokens(&h.app.config);
+    let tokenless = match h.app.config() {
+        Ok(c) => !has_tokens(&c),
+        Err(e) => return reply::<()>(Err(e), false),
+    };
     let headers = req.headers();
     if tokenless {
         let host = headers
@@ -167,14 +174,14 @@ pub fn check_bind(addr: &str, config: &Config) -> Result<(), String> {
 /// Bearer token -> principal. With no tokens configured the server is local-only
 /// and every caller is the default principal.
 pub fn principal_for(app: &App, headers: &HeaderMap) -> KbResult<PrincipalConfig> {
-    let with_tokens: Vec<&PrincipalConfig> = app
-        .config
+    let config = app.config()?;
+    let with_tokens: Vec<&PrincipalConfig> = config
         .principals
         .iter()
         .filter(|p| p.token_sha256.is_some())
         .collect();
     if with_tokens.is_empty() {
-        return app.config.principal(None).map_err(KbError::Internal);
+        return config.principal(None).map_err(KbError::Internal);
     }
     let token = headers
         .get(header::AUTHORIZATION)
@@ -263,8 +270,9 @@ async fn read_raw_doc(
 ) -> Response {
     blocking(&h, &headers, false, move |app, who| {
         uuidv7(&id)?;
+        let cfg = app.config()?;
         app.with(who, |s, l, _| {
-            s.raw_doc(l, &id.to_lowercase(), &app.root, &app.config)
+            s.raw_doc(l, &id.to_lowercase(), &app.root, &cfg)
         })
     })
     .await
@@ -273,16 +281,16 @@ async fn read_raw_doc(
 async fn rename_preview(State(h): State<Http>, headers: HeaderMap, b: Bytes) -> Response {
     blocking(&h, &headers, false, move |app, who| {
         let input = body::<KbRenamePreviewInput>(&b)?;
-        app.with(who, |s, l, _| {
-            s.rename_preview(l, &app.root, &app.config, input)
-        })
+        let cfg = app.config()?;
+        app.with(who, |s, l, _| s.rename_preview(l, &app.root, &cfg, input))
     })
     .await
 }
 
 async fn list_docs(State(h): State<Http>, headers: HeaderMap) -> Response {
     blocking(&h, &headers, false, |app, who| {
-        app.with(who, |s, l, _| s.list_docs(l, &app.root, &app.config))
+        let cfg = app.config()?;
+        app.with(who, |s, l, _| s.list_docs(l, &app.root, &cfg))
     })
     .await
 }
@@ -332,8 +340,9 @@ async fn list_proposals(
             ),
             None => None,
         };
+        let cfg = app.config()?;
         app.with(who, |s, l, _| {
-            s.list_proposals(l, &app.config, status, q.get("cursor").map(String::as_str))
+            s.list_proposals(l, &cfg, status, q.get("cursor").map(String::as_str))
         })
     })
     .await
@@ -342,7 +351,8 @@ async fn list_proposals(
 async fn create_proposal(State(h): State<Http>, headers: HeaderMap, b: Bytes) -> Response {
     let r = blocking(&h, &headers, true, move |app, who| {
         let input = body::<KbProposeUpdateInput>(&b)?;
-        app.with(who, |s, l, _| s.propose(l, &app.config, input))
+        let cfg = app.config()?;
+        app.with(who, |s, l, _| s.propose(l, &cfg, input))
     })
     .await;
     if r.status() == StatusCode::CREATED {
@@ -357,10 +367,324 @@ async fn decide(
     Path(id): Path<String>,
     b: Bytes,
 ) -> Response {
-    blocking(&h, &headers, false, move |app, who| {
+    let r = blocking(&h, &headers, false, move |app, who| {
         let d = body::<ProposalDecision>(&b)?;
+        let cfg = app.config()?;
+        app.with(who, |s, l, _| s.decide(l, &cfg, &id.to_lowercase(), d))
+    })
+    .await;
+    if r.status() == StatusCode::OK {
+        let _ = h.events.send("proposal".into());
+    }
+    r
+}
+
+#[derive(Deserialize)]
+struct VaultGraphQuery {
+    pod: Option<String>,
+    lane: Option<String>,
+    limit: Option<u32>,
+}
+
+async fn vault_graph(
+    State(h): State<Http>,
+    headers: HeaderMap,
+    Query(q): Query<VaultGraphQuery>,
+) -> Response {
+    blocking(&h, &headers, false, move |app, who| {
+        let lane = match q.lane.as_deref() {
+            None | Some("") => None,
+            Some(l) => Some(
+                Lane::parse(l)
+                    .ok_or_else(|| KbError::BadRequest("lane must be law or evidence".into()))?,
+            ),
+        };
+        let pod = q.pod.as_deref().filter(|p| !p.is_empty());
         app.with(who, |s, l, _| {
-            s.decide(l, &app.config, &id.to_lowercase(), d)
+            s.vault_graph(l, pod, lane, q.limit.unwrap_or(2000))
+        })
+    })
+    .await
+}
+
+/// Pod management, re-index and connect snippets belong to the operator.
+fn operator(who: &PrincipalConfig) -> KbResult<()> {
+    if who.can_decide {
+        Ok(())
+    } else {
+        Err(KbError::Forbidden)
+    }
+}
+
+#[derive(Serialize)]
+struct PodRow {
+    slug: String,
+    kind: PodKind,
+    title: String,
+    description: String,
+    group: Option<String>,
+    external: bool,
+    read_only: bool,
+    document_count: u32,
+    /// Local filesystem locations, shown only to principals with `can_decide`.
+    path: Option<String>,
+    subdir: Option<String>,
+}
+
+/// Every mounted pod the caller's lens may see, with lens-clamped counts.
+fn pod_rows(app: &App, cfg: &Config, who: &PrincipalConfig) -> KbResult<Vec<PodRow>> {
+    let mounts = cfg.validate(&app.root).map_err(KbError::Internal)?;
+    let counts: HashMap<String, u32> = app
+        .with(who, |s, l, _| s.bases(l))?
+        .bases
+        .into_iter()
+        .map(|b| (b.slug, b.document_count))
+        .collect();
+    Ok(mounts
+        .into_iter()
+        .filter_map(|m| {
+            let document_count = *counts.get(&m.slug)?;
+            let (path, subdir) = if who.can_decide {
+                let subdir = cfg.pods.get(&m.slug).and_then(|p| p.subdir.clone());
+                (Some(m.repo_root.display().to_string()), subdir)
+            } else {
+                (None, None)
+            };
+            Some(PodRow {
+                kind: m.kind,
+                title: m.title,
+                description: m.description,
+                group: m.group,
+                external: m.external,
+                read_only: m.read_only,
+                document_count,
+                path,
+                subdir,
+                slug: m.slug,
+            })
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+struct PodsResponse {
+    contract: &'static str,
+    is_hub: bool,
+    can_manage: bool,
+    pods: Vec<PodRow>,
+}
+
+async fn pods(State(h): State<Http>, headers: HeaderMap) -> Response {
+    blocking(&h, &headers, false, |app, who| {
+        let cfg = app.config()?;
+        let is_hub = cfg.pod.is_none();
+        Ok(PodsResponse {
+            contract: CONTRACT,
+            is_hub,
+            can_manage: who.can_decide && is_hub,
+            pods: pod_rows(app, &cfg, who)?,
+        })
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct IndexSummary {
+    mode: String,
+    scanned: usize,
+    indexed: usize,
+    unchanged: usize,
+    removed: usize,
+    quarantined: usize,
+    chunks: usize,
+    elapsed_ms: u64,
+}
+
+impl IndexSummary {
+    fn new(r: IndexReport, started: Instant) -> Self {
+        IndexSummary {
+            mode: r.mode,
+            scanned: r.scanned,
+            indexed: r.indexed,
+            unchanged: r.unchanged,
+            removed: r.removed,
+            quarantined: r.quarantined,
+            chunks: r.chunks,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct PodsChanged {
+    contract: &'static str,
+    slug: String,
+    pods: Vec<PodRow>,
+    index: IndexSummary,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AttachInput {
+    path: String,
+    slug: Option<String>,
+    subdir: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    group: Option<String>,
+    kind: Option<PodKind>,
+    read_only: Option<bool>,
+}
+
+fn given(s: Option<String>) -> Option<String> {
+    s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Send `reindexed` when the mutation answered `ok`.
+fn announce(h: &Http, r: &Response, ok: StatusCode) {
+    if r.status() == ok {
+        let _ = h.events.send("reindexed".into());
+    }
+}
+
+async fn attach_pod(State(h): State<Http>, headers: HeaderMap, b: Bytes) -> Response {
+    let r = blocking(&h, &headers, true, move |app, who| {
+        operator(who)?;
+        let input = body::<AttachInput>(&b)?;
+        let path = PathBuf::from(input.path.trim());
+        if path.as_os_str().is_empty() {
+            return Err(KbError::BadRequest("path is required".into()));
+        }
+        let req = AttachRequest {
+            // Relative to the vault root, as `[pods.<slug>] path` is.
+            path: app.root.join(path),
+            slug: given(input.slug),
+            subdir: given(input.subdir),
+            title: given(input.title),
+            description: given(input.description),
+            group: given(input.group),
+            kind: input.kind,
+            read_only: input.read_only.unwrap_or(false),
+        };
+        let started = Instant::now();
+        let (slug, report) = app.remount(|_, cfg| {
+            kb_core::hub::plan_attach(cfg, &app.root, req).map_err(KbError::BadRequest)
+        })?;
+        let index = IndexSummary::new(report, started);
+        Ok(PodsChanged {
+            contract: CONTRACT,
+            pods: pod_rows(app, &app.config()?, who)?,
+            slug,
+            index,
+        })
+    })
+    .await;
+    announce(&h, &r, StatusCode::CREATED);
+    r
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DetachInput {
+    slug: String,
+}
+
+async fn detach_pod(State(h): State<Http>, headers: HeaderMap, b: Bytes) -> Response {
+    let r = blocking(&h, &headers, false, move |app, who| {
+        operator(who)?;
+        let slug = body::<DetachInput>(&b)?.slug;
+        let started = Instant::now();
+        let (slug, report) = app.remount(|store, cfg| {
+            let next = kb_core::hub::plan_detach(cfg, &app.root, &slug)
+                .ok_or(KbError::NotFound)?
+                .map_err(KbError::BadRequest)?;
+            let open = store.open_proposals_in(&slug)?;
+            if open > 0 {
+                return Err(KbError::Conflict(format!(
+                    "pod {slug} has {open} open proposal(s) targeting its documents; decide them before detaching"
+                )));
+            }
+            Ok((slug, next))
+        })?;
+        let index = IndexSummary::new(report, started);
+        Ok(PodsChanged {
+            contract: CONTRACT,
+            pods: pod_rows(app, &app.config()?, who)?,
+            slug,
+            index,
+        })
+    })
+    .await;
+    announce(&h, &r, StatusCode::OK);
+    r
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IndexInput {
+    full: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct IndexResponse {
+    contract: &'static str,
+    #[serde(flatten)]
+    summary: IndexSummary,
+}
+
+async fn reindex(State(h): State<Http>, headers: HeaderMap, b: Bytes) -> Response {
+    let r = blocking(&h, &headers, false, move |app, who| {
+        operator(who)?;
+        let input = if b.is_empty() {
+            IndexInput::default()
+        } else {
+            body::<IndexInput>(&b)?
+        };
+        let mode = if input.full == Some(true) {
+            IndexMode::Full
+        } else {
+            IndexMode::Incremental
+        };
+        let started = Instant::now();
+        let report = app.index(mode)?;
+        Ok(IndexResponse {
+            contract: CONTRACT,
+            summary: IndexSummary::new(report, started),
+        })
+    })
+    .await;
+    announce(&h, &r, StatusCode::OK);
+    r
+}
+
+#[derive(Serialize)]
+struct ConnectResponse {
+    contract: &'static str,
+    binary: String,
+    vault: String,
+    claude_json: String,
+    codex_toml: String,
+    cursor_json: String,
+    agents_snippet: &'static str,
+}
+
+async fn connect_snippets(State(h): State<Http>, headers: HeaderMap) -> Response {
+    blocking(&h, &headers, false, |app, who| {
+        operator(who)?;
+        let vault = connect::vault_arg(&app.root).map_err(KbError::Internal)?;
+        let binary = connect::current_binary();
+        let name = connect::DEFAULT_SERVER_NAME;
+        let json = serde_json::to_string_pretty(&connect::mcp_json(name, &binary, &vault))
+            .map_err(|e| KbError::Internal(e.to_string()))?
+            + "\n";
+        Ok(ConnectResponse {
+            contract: CONTRACT,
+            codex_toml: connect::codex_toml(name, &binary, &vault),
+            claude_json: json.clone(),
+            cursor_json: json,
+            agents_snippet: connect::AGENTS_SNIPPET,
+            binary,
+            vault,
         })
     })
     .await
@@ -390,6 +714,7 @@ pub fn router(h: Http) -> Router {
         .route("/v1/kb/docs/{id}/raw", get(read_raw_doc))
         .route("/v1/kb/rename/preview", post(rename_preview))
         .route("/v1/kb/bases", get(bases))
+        .route("/v1/kb/graph", get(vault_graph))
         .route("/v1/kb/graph/{id}", get(graph))
         .route("/v1/kb/hydrate", post(hydrate))
         .route(
@@ -397,6 +722,11 @@ pub fn router(h: Http) -> Router {
             get(list_proposals).post(create_proposal),
         )
         .route("/v1/kb/proposals/{id}/decision", post(decide))
+        .route("/v1/kb/pods", get(pods))
+        .route("/v1/kb/pods/attach", post(attach_pod))
+        .route("/v1/kb/pods/detach", post(detach_pod))
+        .route("/v1/kb/index", post(reindex))
+        .route("/v1/kb/connect", get(connect_snippets))
         .route("/v1/kb/events", get(events))
         .layer(middleware::from_fn_with_state(h.clone(), guard))
         .with_state(h)
@@ -409,17 +739,7 @@ pub async fn watch(h: Http, secs: u64) {
         tick.tick().await;
         let app = h.app.clone();
         let changed = tokio::task::spawn_blocking(move || {
-            let mut store = app.store.lock().ok()?;
-            let st = state_path(&app.db);
-            let r = store
-                .index(
-                    &app.root,
-                    &app.config,
-                    IndexMode::Incremental,
-                    app.embedder.as_deref(),
-                    Some(&st),
-                )
-                .ok()?;
+            let r = app.index(IndexMode::Incremental).ok()?;
             Some(r.indexed + r.removed + r.quarantined)
         })
         .await

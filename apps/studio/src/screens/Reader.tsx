@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { DocsReadingLayout } from '@archwayai/docs-ui/reading'
 import { DsBreadcrumb, DsSidebarNav, DsToc } from '@archwayai/docs-ui/navigation'
@@ -163,6 +164,7 @@ function Home({ index, href }: { index: DocIndex; href: Href }) {
 
 function DocView({ row, index, href }: { row: KbDocIndexRow; index: DocIndex; href: Href }) {
   const { client } = useKb()
+  const router = useRouter()
   const id = row.document.id
   const read = useAsync(() => client.readDocument(id), `read:${id}`)
   const graph = useAsync(() => client.documentGraph(id, 1), `graph:${id}`)
@@ -181,7 +183,7 @@ function DocView({ row, index, href }: { row: KbDocIndexRow; index: DocIndex; hr
     .map((s) => ({ title: s.breadcrumb.split(' > ').pop() ?? s.anchor, url: `#${s.anchor}` }))
   const edges =
     graph.status === 'ready' ? (
-      <EdgesRail graph={graph.data} uri={row.uri} href={href} />
+      <EdgesRail graph={graph.data} uri={row.uri} href={href} navigate={router.push} />
     ) : graph.status === 'error' ? (
       <ErrorState error={graph.error} onRetry={graph.reload} />
     ) : (

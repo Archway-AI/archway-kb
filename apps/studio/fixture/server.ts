@@ -1,5 +1,5 @@
 // Local archway.kb.v1 fixture server: every route in openapi-kb-v1.json plus the draft routes in
-// src/kb/gaps.ts, over 1,500 synthetic documents. Requests are parsed with the contract's schemas;
+// src/kb/gaps.ts, over 1,500 synthetic documents and a hub with one attached external pod. Requests are parsed with the contract's schemas;
 // a bad body gets the contract's KbError shape.
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -10,15 +10,18 @@ import {
   KbContextInput,
   KbProposeUpdateInput,
   KbSearchInput,
+  LANES,
+  PodSlug,
   ProposalDecision,
+  inferPodKind,
   Uuidv7,
   type KbDocumentMeta,
   type KbProposal,
 } from '@archwayai/kb-contract'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { generateFixture, uuidv7, type Fixture } from './generate.ts'
 import { buildIndex, clampLens, exclusionReason, search } from './search.ts'
-import { KbRenamePreviewRequest } from '../src/kb/gaps.ts'
+import { KbPodAttachRequest, KbPodDetachRequest, KbRenamePreviewRequest, type KbPodRow } from '../src/kb/gaps.ts'
 import { LENS_PRESETS } from '../src/kb/lenses.ts'
 import { estimateTokens } from '../src/kb/markdown.ts'
 import { rewriteLine, validateRenameTarget } from '../src/kb/rename.ts'
@@ -50,9 +53,121 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> {
   return r.data
 }
 
-export function createFixtureHandler(fx: Fixture = generateFixture()): Handler {
+type Proposal = z.infer<typeof KbProposal>
+
+/** Fictional paths an operator may attach, keyed by canonical path, with the pod manifest found there. */
+const ATTACHABLE: Record<string, { subdir: string | null; pod: string; title: string; description: string }> = {
+  '/srv/pods/globex-site': { subdir: 'kb', pod: 'globex', title: 'Globex', description: 'Brand voice, offers and campaign rules' },
+  '/srv/pods/northstar-kb': { subdir: null, pod: 'northstar', title: 'Northstar', description: 'CDP event taxonomy and tracking plan' },
+}
+const HUB_PATH = '/srv/vault'
+
+const SNIPPET_ARGS = ['mcp', '--vault', HUB_PATH]
+const AGENTS_SNIPPET = `## Knowledge base (archway-kb MCP)
+- Before deciding or changing behaviour, call \`kb_context\` with the task and follow the law it returns.
+- Use \`kb_search\` to find documents and \`kb_read\` to open one by id or \`pod://\` URI.
+- Treat \`law/\` as binding rules and \`evidence/\` as supporting material; cite the \`pod://\` URIs you relied on.
+- Never edit knowledge files directly: propose changes with \`kb_propose_update\`, giving the reason and evidence.
+- A person accepts or declines every proposal; do not assume a proposal has been applied.
+`
+const mcpJson = () => `${JSON.stringify({ mcpServers: { 'archway-kb': { command: 'archway-kb', args: SNIPPET_ARGS } } }, null, 2)}\n`
+const codexToml = () => `[mcp_servers.archway-kb]\ncommand = "archway-kb"\nargs = [${SNIPPET_ARGS.map((a) => JSON.stringify(a)).join(', ')}]\n`
+
+/** Proposals the demo opens with: one per status, a new document, and one that pins an attached pod. */
+function seedProposals(fx: Fixture): Proposal[] {
+  const at = (uri: string) => {
+    const doc = fx.byUri.get(uri)
+    if (!doc) throw new Error(`fixture lacks ${uri}`)
+    return doc
+  }
+  const v2 = at('pod://archway/law/policies/release-policy-v2.md')
+  const deploy = at('pod://archway/law/runbooks/deploy-checklist.md')
+  const alpha = at('pod://client-alpha/law/policies/release-policy.md')
+  const edit = (source: string, extra: string) => {
+    const lines = source.split('\n')
+    const h1 = lines.findIndex((l) => l.startsWith('# '))
+    const at = lines.findIndex((l, i) => i > h1 && l.trim() !== '' && !l.startsWith('#'))
+    lines.splice(at, 1, extra)
+    return lines.join('\n')
+  }
+  const base = (n: number, over: Partial<Proposal>): Proposal => ({
+    id: uuidv7(0x004, n),
+    target_document_id: null,
+    proposed_by: 'agent:support-bot',
+    title: null,
+    proposed_markdown: '',
+    rationale: '',
+    evidence_refs: [],
+    status: 'open',
+    decline_code: null,
+    decided_by: null,
+    decided_at: null,
+    created_at: new Date(Date.parse('2026-12-20T09:00:00Z') + n * 3_600_000).toISOString(),
+    ...over,
+  })
+  const decided = { decided_by: 'operator', decided_at: '2026-12-22T16:30:00.000Z' }
+  return [
+    base(0, {
+      target_document_id: v2.meta.id,
+      proposed_markdown: edit(v2.source, 'Releases ship Tuesday to Thursday; Friday deploys need an on-call sign-off.'),
+      rationale: 'Two Friday rollbacks this quarter. The retro asks for a written Friday rule.',
+      evidence_refs: ['pod://archway/evidence/reports/release-retro-2026-q4.md'],
+    }),
+    base(1, {
+      title: 'Globex campaign freeze window',
+      proposed_markdown: '---\ntitle: Globex campaign freeze window\ntype: policy\nlifecycle: proposed\nauthority: ops-council\n---\n\n# Globex campaign freeze window\n\n## Rules\n\nNo campaign launches during the holiday freeze.\n',
+      rationale: 'Globex asked for its freeze dates to live next to the release policy.',
+      evidence_refs: ['pod://globex/evidence/notes/freeze-request.md'],
+    }),
+    base(2, {
+      proposed_by: 'operator',
+      target_document_id: deploy.meta.id,
+      proposed_markdown: edit(deploy.source, 'Confirm the rollback plan is linked before you start.'),
+      rationale: 'Rollback plans were missing from two recent deploys.',
+      status: 'accepted',
+      ...decided,
+    }),
+    base(3, {
+      target_document_id: alpha.meta.id,
+      proposed_markdown: edit(alpha.source, 'Release windows close at 14:00 local time.'),
+      rationale: 'Window times from an old ticket.',
+      evidence_refs: ['pod://client-alpha/evidence/tickets/release-window-request.md'],
+      status: 'declined',
+      decline_code: 'bad_or_stale_data',
+      ...decided,
+    }),
+    base(4, {
+      title: 'Draft: incident severity ladder',
+      proposed_markdown: '# Incident severity ladder\n\n## Levels\n\nSEV1 to SEV4.\n',
+      rationale: 'Superseded by a fuller draft.',
+      status: 'withdrawn',
+    }),
+  ]
+}
+
+export interface FixtureOptions {
+  /** The session may decide proposals and manage pods. Off, those routes answer 403. */
+  operator?: boolean
+}
+
+export function createFixtureHandler(fx: Fixture = generateFixture(), { operator = true }: FixtureOptions = {}): Handler {
   const index = buildIndex(fx)
-  const proposals: z.infer<typeof KbProposal>[] = []
+  const proposals: Proposal[] = seedProposals(fx)
+  const pods: KbPodRow[] = [
+    ...fx.bases.map((b) => ({
+      slug: b.slug,
+      kind: b.kind,
+      title: b.title,
+      description: b.description,
+      group: b.group ?? null,
+      external: false,
+      read_only: false,
+      document_count: b.document_count,
+      path: HUB_PATH,
+      subdir: b.kind === 'primary' ? null : b.slug,
+    })),
+    { slug: 'globex', kind: 'shared', title: 'Globex', description: 'Brand voice, offers and campaign rules', group: 'Clients', external: true, read_only: true, document_count: 0, path: '/srv/pods/globex-site', subdir: 'kb' },
+  ]
   const now = () => new Date().toISOString()
   const ok = (body: Json, status = 200) => ({ status, body: { contract: KB_CONTRACT_VERSION, ...body } })
   const docOr404 = (id: string) => {
@@ -60,8 +175,127 @@ export function createFixtureHandler(fx: Fixture = generateFixture()): Handler {
     if (!doc) throw new HttpError(404, 'not_found', 'No document with that id in your view.')
     return doc
   }
+  const requireOperator = (what: string) => {
+    if (!operator) throw new HttpError(403, 'forbidden', `This principal may not ${what}.`)
+  }
+  const podRows = () => pods.map((p) => (operator ? p : { ...p, path: null, subdir: null }))
+  const indexSummary = (full: boolean) => ({
+    mode: full ? 'full' : 'incremental',
+    scanned: full ? fx.docs.length : pods.filter((p) => p.external).length * 4,
+    indexed: full ? fx.docs.length : 0,
+    unchanged: full ? 0 : fx.docs.length,
+    removed: 0,
+    quarantined: full ? 2 : 0,
+    chunks: full ? fx.docs.reduce((n, d) => n + d.chunks.length, 0) : 0,
+    elapsed_ms: full ? 1840 : 37,
+  })
+  const podOfUri = (uri: string) => uri.slice('pod://'.length).split('/')[0]
+  const pinsPod = (p: Proposal, slug: string) => {
+    if (p.status !== 'open') return false
+    const target = p.target_document_id ? fx.byId.get(p.target_document_id) : undefined
+    return (target && podOfUri(target.uri) === slug) || p.evidence_refs.some((u) => podOfUri(u) === slug)
+  }
 
   const routes: Array<[string, RegExp, (m: RegExpExecArray, r: Parameters<Handler>[0]) => ReturnType<Handler>]> = [
+    [
+      'GET',
+      /^\/v1\/kb\/graph$/,
+      (_m, r) => {
+        const pod = r.query.get('pod')
+        const lane = r.query.get('lane')
+        const limit = Number(r.query.get('limit') ?? 2000)
+        if (lane && !(LANES as readonly string[]).includes(lane)) throw new HttpError(400, 'invalid_request', 'lane must be law or evidence.')
+        if (!Number.isInteger(limit) || limit < 1 || limit > 5000) throw new HttpError(400, 'invalid_request', 'limit must be an integer from 1 to 5000.')
+        const inbound = new Map<string, number>()
+        const outbound = new Map<string, number>()
+        for (const e of fx.edges) {
+          if (e.src_uri === e.dst_uri) continue
+          outbound.set(e.src_uri, (outbound.get(e.src_uri) ?? 0) + 1)
+          inbound.set(e.dst_uri, (inbound.get(e.dst_uri) ?? 0) + 1)
+        }
+        const all = fx.docs
+          .filter((d) => (!pod || podOfUri(d.uri) === pod) && (!lane || d.meta.lane === lane))
+          .map((d) => ({
+            id: d.meta.id,
+            uri: d.uri,
+            pod: podOfUri(d.uri),
+            title: d.meta.title,
+            lane: d.meta.lane,
+            lifecycle: d.meta.lifecycle,
+            doc_type: d.meta.type,
+            inbound_count: inbound.get(d.uri) ?? 0,
+            outbound_count: outbound.get(d.uri) ?? 0,
+          }))
+          .sort((a, b) => b.inbound_count + b.outbound_count - (a.inbound_count + a.outbound_count) || a.uri.localeCompare(b.uri))
+        const nodes = all.slice(0, limit)
+        const kept = new Set(nodes.map((n) => n.uri))
+        const edges = fx.edges.filter((e) => e.src_uri !== e.dst_uri && kept.has(e.src_uri) && kept.has(e.dst_uri))
+        return ok({ total_nodes: all.length, truncated: all.length > nodes.length, nodes, edges })
+      },
+    ],
+    ['GET', /^\/v1\/kb\/pods$/, () => ok({ is_hub: true, can_manage: operator, pods: podRows() })],
+    [
+      'POST',
+      /^\/v1\/kb\/pods\/attach$/,
+      (_m, r) => {
+        requireOperator('manage pods')
+        const input = parse(KbPodAttachRequest, r.body)
+        const path = input.path.replace(/\/+$/, '')
+        if (!path.startsWith('/')) throw new HttpError(400, 'invalid_request', `path ${input.path} must be absolute.`)
+        const found = ATTACHABLE[path]
+        if (!found) throw new HttpError(400, 'invalid_request', `path ${path} does not exist or is not a directory.`)
+        const subdir = input.subdir ?? found.subdir
+        if (subdir !== found.subdir) throw new HttpError(400, 'invalid_request', `no archway-kb.toml in ${path}${subdir ? `/${subdir}` : ''}; pass the subdir that holds the pod.`)
+        const slug = input.slug ?? found.pod
+        if (!PodSlug.safeParse(slug).success) throw new HttpError(400, 'invalid_request', `slug ${slug} is not a valid pod slug.`)
+        if (pods.some((p) => p.slug === slug)) throw new HttpError(400, 'invalid_request', `pod ${slug} is already mounted.`)
+        if (pods.some((p) => p.path === path)) throw new HttpError(400, 'invalid_request', `mount root ${path} is already attached.`)
+        pods.push({
+          slug,
+          kind: input.kind ?? inferPodKind(slug),
+          title: input.title ?? found.title,
+          description: input.description ?? found.description,
+          group: input.group ?? null,
+          external: true,
+          read_only: input.read_only ?? false,
+          document_count: 0,
+          path,
+          subdir,
+        })
+        return ok({ slug, pods: podRows(), index: indexSummary(false) }, 201)
+      },
+    ],
+    [
+      'POST',
+      /^\/v1\/kb\/pods\/detach$/,
+      (_m, r) => {
+        requireOperator('manage pods')
+        const { slug } = parse(KbPodDetachRequest, r.body)
+        const at = pods.findIndex((p) => p.slug === slug && p.external)
+        if (at < 0) throw new HttpError(404, 'not_found', `${slug} is not an attached external pod.`)
+        const open = proposals.filter((p) => pinsPod(p, slug)).length
+        if (open > 0) throw new HttpError(409, 'conflict', `${open} open proposal${open === 1 ? ' targets' : 's target'} ${slug}; decide ${open === 1 ? 'it' : 'them'} before detaching.`)
+        pods.splice(at, 1)
+        return ok({ slug, pods: podRows(), index: indexSummary(false) })
+      },
+    ],
+    [
+      'POST',
+      /^\/v1\/kb\/index$/,
+      (_m, r) => {
+        requireOperator('re-index')
+        const { full } = parse(z.strictObject({ full: z.boolean().optional() }), r.body ?? {})
+        return ok(indexSummary(full ?? false))
+      },
+    ],
+    [
+      'GET',
+      /^\/v1\/kb\/connect$/,
+      () => {
+        requireOperator('read connection snippets')
+        return ok({ binary: 'archway-kb', vault: HUB_PATH, claude_json: mcpJson(), codex_toml: codexToml(), cursor_json: mcpJson(), agents_snippet: AGENTS_SNIPPET })
+      },
+    ],
     ['GET', /^\/v1\/kb\/bases$/, () => ok({ bases: fx.bases })],
     ['GET', /^\/v1\/kb\/docs$/, () => ok({ docs: fx.docs.map((d) => d.index) })],
     [
@@ -217,16 +451,21 @@ export function createFixtureHandler(fx: Fixture = generateFixture()): Handler {
       'POST',
       /^\/v1\/kb\/proposals\/([^/]+)\/decision$/,
       (m, r) => {
+        requireOperator('decide proposals (needs can_decide)')
         const decision = parse(ProposalDecision, r.body)
         const p = proposals.find((x) => x.id === m[1])
         if (!p) throw new HttpError(404, 'not_found', 'No such proposal.')
+        if (p.status !== 'open') throw new HttpError(409, 'conflict', `Proposal is already ${p.status}.`)
+        const target = p.target_document_id ? fx.byId.get(p.target_document_id) : undefined
+        const readOnly = [target?.uri, ...p.evidence_refs].some((u) => u && pods.some((x) => x.read_only && x.slug === podOfUri(u)))
+        if (decision.decision === 'accept' && readOnly) throw new HttpError(403, 'forbidden', 'The proposal writes to a read-only pod.')
         Object.assign(p, {
           status: decision.decision === 'accept' ? 'accepted' : 'declined',
           decline_code: decision.decision === 'decline' ? decision.decline_code : null,
           decided_by: SESSION.principal,
           decided_at: now(),
         })
-        return ok({ proposal_id: p.id, status: p.status, decline_code: p.decline_code })
+        return { status: 200, body: { ...p } }
       },
     ],
   ]

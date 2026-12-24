@@ -47,9 +47,10 @@ describe('rename dry run against a vault of bare-stem wikilinks', () => {
 
   it('the preview route is read-only and rejects a target outside the pod', async () => {
     const before = await client.readDocRaw(src.meta.id)
+    const proposalsBefore = (await client.listProposals()).proposals
     await client.previewRename({ from_uri: V2, to_uri: TO })
     expect(await client.readDocRaw(src.meta.id)).toEqual(before)
-    expect((await client.listProposals()).proposals).toEqual([])
+    expect((await client.listProposals()).proposals).toEqual(proposalsBefore)
     const err = await client.previewRename({ from_uri: V2, to_uri: 'pod://client-alpha/law/x.md' }).catch((e: unknown) => e)
     expect((err as KbHttpError).status).toBe(400)
   })

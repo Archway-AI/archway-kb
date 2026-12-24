@@ -27,6 +27,9 @@ const SCREENS = [
   { name: 'reader-doc', path: V1, ready: '[data-testid="supersession-banner"]' },
   { name: 'debugger', path: '/debug', ready: '[data-testid="hit-row"]' },
   { name: 'bases', path: '/bases', ready: '[data-testid="queue-meta"]' },
+  { name: 'graph', path: '/graph', ready: '[data-testid="graph-canvas"]' },
+  { name: 'proposals', path: '/proposals', ready: '[data-testid="proposal-detail"]' },
+  { name: 'pods', path: '/pods', ready: '[data-testid="pod"]' },
   { name: 'editor', path: '/edit/archway/law/policies/release-policy-v2.md', ready: '[data-testid="editor"] .cm-content' },
 ] as const
 

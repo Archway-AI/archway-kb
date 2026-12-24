@@ -5,8 +5,9 @@
 use clap::{Parser, Subcommand};
 use kb_core::config::{CONFIG_FILE, Config};
 use kb_core::embed::Embedder;
+use kb_core::hub::AttachRequest;
 use kb_core::model::{Intent, PodKind};
-use kb_server::App;
+use kb_server::{App, connect};
 use kb_store_sqlite::Store;
 use kb_store_sqlite::api::*;
 use kb_store_sqlite::embed_http::HttpEmbedder;
@@ -14,7 +15,6 @@ use kb_store_sqlite::ingest::{IndexMode, state_path};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Mutex;
 use std::time::Instant;
 
 #[derive(Parser)]
@@ -623,13 +623,7 @@ fn run(cli: Cli) -> Result<(), Fail> {
             let emb = embedder(&cx.config)?;
             let store = cx.store(emb.as_deref())?;
             let who = who()?;
-            let app = App {
-                store: Mutex::new(store),
-                config: cx.config,
-                embedder: emb,
-                root: cx.root,
-                db: cx.db,
-            };
+            let app = App::new(store, cx.config, emb, cx.root, cx.db);
             let stdin = std::io::stdin();
             kb_server::mcp::run_stdio(&app, &who, stdin.lock(), std::io::stdout().lock())
                 .map_err(|e| Fail::Runtime(e.to_string()))?;
@@ -704,80 +698,15 @@ fn save_and_reindex(
     )?))
 }
 
-struct Attach {
-    path: PathBuf,
-    /// Mount slug; defaults to the pod manifest's `pod`.
-    named: Option<String>,
-    subdir: Option<String>,
-    title: Option<String>,
-    description: Option<String>,
-    group: Option<String>,
-    kind: Option<PodKind>,
-    read_only: bool,
-}
-
-/// The one validated attach pipeline behind `pod attach` and `pod new --attach`:
-/// resolve the slug, refuse a duplicate, record only explicit overrides, then
-/// validate (shadowing, overlap, metadata), save and re-index.
+/// The one validated attach pipeline behind `pod attach` and `pod new --attach`,
+/// shared with `POST /v1/kb/pods/attach` through [`kb_core::hub::plan_attach`].
 fn attach(
     cx: &mut Ctx,
-    a: Attach,
+    a: AttachRequest,
 ) -> Result<(String, Option<kb_store_sqlite::ingest::IndexReport>), Fail> {
-    if let Some(p) = &cx.config.pod {
-        return Err(Fail::Usage(format!(
-            "{} is a single-pod vault (pod = {p:?}); attach pods to a hub made with `archway-kb init --hub`",
-            cx.root.display()
-        )));
-    }
-    let path = a
-        .path
-        .canonicalize()
-        .map_err(|e| Fail::Usage(format!("{}: {e}", a.path.display())))?;
-    let root = match &a.subdir {
-        Some(sub) => kb_core::config::resolve_subdir("--subdir", &path, sub),
-        None => Ok(path.clone()),
-    }
-    .map_err(Fail::Usage)?;
-    let manifest = kb_core::config::load_manifest(&root).map_err(Fail::Usage)?;
-    let Some(slug) = a.named.or_else(|| manifest.and_then(|m| m.pod)) else {
-        return Err(Fail::Usage(format!(
-            "{} has no pod slug: pass --as <slug>, or set pod = \"...\" in its {CONFIG_FILE}",
-            root.display(),
-        )));
-    };
-    check_attachable(&cx.config, &slug)?;
-    let mut next = cx.config.clone();
-    let entry = next.pods.entry(slug.clone()).or_default();
-    entry.path = Some(path.display().to_string());
-    entry.subdir = a.subdir;
-    entry.read_only = a.read_only;
-    // Only explicit overrides land in the hub; the rest stays live from the pod.
-    for (field, value) in [
-        (&mut entry.title, a.title),
-        (&mut entry.description, a.description),
-        (&mut entry.group, a.group),
-    ] {
-        if value.is_some() {
-            *field = value;
-        }
-    }
-    if a.kind.is_some() {
-        entry.kind = a.kind;
-    }
+    let (slug, next) = kb_core::hub::plan_attach(&cx.config, &cx.root, a).map_err(Fail::Usage)?;
     let index = save_and_reindex(cx, next)?;
     Ok((slug, index))
-}
-
-fn check_attachable(hub: &Config, slug: &str) -> Result<(), Fail> {
-    if !kb_core::patterns::is_pod_slug(slug) {
-        return Err(Fail::Usage(format!("{slug:?} is not a valid pod slug")));
-    }
-    if hub.pods.get(slug).is_some_and(|p| p.path.is_some()) {
-        return Err(Fail::Usage(format!(
-            "pod {slug} is already attached; detach it first"
-        )));
-    }
-    Ok(())
 }
 
 fn pod(mut cx: Ctx, json: bool, cmd: PodCmd) -> Result<(), Fail> {
@@ -856,9 +785,9 @@ fn pod(mut cx: Ctx, json: bool, cmd: PodCmd) -> Result<(), Fail> {
             };
             let (slug, index) = attach(
                 &mut cx,
-                Attach {
+                AttachRequest {
                     path,
-                    named,
+                    slug: named,
                     subdir,
                     title,
                     description,
@@ -876,12 +805,13 @@ fn pod(mut cx: Ctx, json: bool, cmd: PodCmd) -> Result<(), Fail> {
             emit(json, &out, human);
         }
         PodCmd::Detach { slug } => {
-            if !cx.config.pods.get(&slug).is_some_and(|p| p.path.is_some()) {
+            let Some(next) = kb_core::hub::plan_detach(&cx.config, &cx.root, &slug) else {
                 return Err(Fail::Findings(format!(
                     "pod {slug} is not attached in {}",
                     kb_core::config::CONFIG_FILE
                 )));
-            }
+            };
+            let next = next.map_err(Fail::Usage)?;
             if cx.db.exists() {
                 let store = Store::open(&cx.db, &cx.config.org_id())?;
                 let open = store
@@ -893,8 +823,6 @@ fn pod(mut cx: Ctx, json: bool, cmd: PodCmd) -> Result<(), Fail> {
                     )));
                 }
             }
-            let mut next = cx.config.clone();
-            next.pods.remove(&slug);
             let index = save_and_reindex(&mut cx, next)?;
             let out = Changed {
                 action: "detached",
@@ -1140,7 +1068,8 @@ fn pod_new(
                 cx.root.display()
             )));
         }
-        check_attachable(&cx.config, a.as_slug.as_deref().unwrap_or(&a.slug))?;
+        kb_core::hub::check_attachable(&cx.config, a.as_slug.as_deref().unwrap_or(&a.slug))
+            .map_err(Fail::Usage)?;
         cx.config.validate(&cx.root).map_err(Fail::Usage)?;
         Some(cx)
     } else {
@@ -1162,9 +1091,9 @@ fn pod_new(
     let attached = match hub.as_mut() {
         None => None,
         Some(cx) => {
-            let req = Attach {
+            let req = AttachRequest {
                 path: s.root.clone(),
-                named: Some(a.as_slug.unwrap_or_else(|| a.slug.clone())),
+                slug: Some(a.as_slug.unwrap_or_else(|| a.slug.clone())),
                 subdir: None,
                 title: None,
                 description: None,
@@ -1230,45 +1159,6 @@ fn pod_new(
     Ok(())
 }
 
-const AGENTS_SNIPPET: &str = "## Knowledge base (archway-kb MCP)
-- Before deciding or changing behaviour, call `kb_context` with the task and follow the law it returns.
-- Use `kb_search` to find documents and `kb_read` to open one by id or `pod://` URI.
-- Treat `law/` as binding rules and `evidence/` as supporting material; cite the `pod://` URIs you relied on.
-- Never edit knowledge files directly: propose changes with `kb_propose_update`, giving the reason and evidence.
-- A person accepts or declines every proposal; do not assume a proposal has been applied.
-- If nothing relevant comes back, say so instead of guessing.
-- Never put secrets, tokens or personal data into a proposal.
-";
-
-fn valid_server_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-}
-
-/// A TOML basic string. JSON string escapes are a subset of TOML's.
-fn toml_str(s: &str) -> String {
-    serde_json::Value::String(s.to_string()).to_string()
-}
-
-fn codex_toml(name: &str, bin: &str, args: &[String]) -> String {
-    let key = if name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-    {
-        name.to_string()
-    } else {
-        toml_str(name)
-    };
-    let args: Vec<String> = args.iter().map(|a| toml_str(a)).collect();
-    format!(
-        "[mcp_servers.{key}]\ncommand = {}\nargs = [{}]\n",
-        toml_str(bin),
-        args.join(", ")
-    )
-}
-
 /// Merge `name: server` into the `mcpServers` object of the JSON file at
 /// `path`, keeping every other key and server. Atomic; refuses symlinks and
 /// anything that is not a JSON object.
@@ -1321,7 +1211,7 @@ fn connect(json: bool, vault: Option<PathBuf>, a: ConnectArgs) -> Result<(), Fai
         mcp_config: serde_json::Value,
         agents_snippet: &'static str,
     }
-    if !valid_server_name(&a.name) {
+    if !connect::valid_server_name(&a.name) {
         return Err(Fail::Usage(format!(
             "--name {:?} must be 1..64 characters of letters, digits, `.`, `_` or `-`",
             a.name
@@ -1353,23 +1243,14 @@ fn connect(json: bool, vault: Option<PathBuf>, a: ConnectArgs) -> Result<(), Fai
             root.display()
         )));
     }
-    let root = root
-        .canonicalize()
-        .map_err(|e| Fail::Usage(format!("{}: {e}", root.display())))?;
-    let vault_s = root
-        .to_str()
-        .ok_or_else(|| Fail::Usage(format!("{} is not valid UTF-8", root.display())))?
-        .to_string();
-    let binary = std::env::current_exe()
-        .and_then(|p| p.canonicalize())
-        .ok()
-        .and_then(|p| p.to_str().map(str::to_string))
-        .unwrap_or_else(|| "archway-kb".into());
-    let args = vec!["mcp".to_string(), "--vault".to_string(), vault_s.clone()];
-    let server = serde_json::json!({ "command": binary, "args": args });
+    let vault_s = connect::vault_arg(&root).map_err(Fail::Usage)?;
+    let binary = connect::current_binary();
+    let server = connect::mcp_server(&binary, &vault_s);
     let mcp_config = match a.target {
-        ConnectTarget::Codex => serde_json::Value::String(codex_toml(&a.name, &binary, &args)),
-        _ => serde_json::json!({ "mcpServers": { a.name.clone(): server.clone() } }),
+        ConnectTarget::Codex => {
+            serde_json::Value::String(connect::codex_toml(&a.name, &binary, &vault_s))
+        }
+        _ => connect::mcp_json(&a.name, &binary, &vault_s),
     };
     if let Some(p) = &out_path {
         merge_mcp_json(p, &a.name, server)?;
@@ -1381,7 +1262,7 @@ fn connect(json: bool, vault: Option<PathBuf>, a: ConnectArgs) -> Result<(), Fai
         vault: vault_s,
         written_path: out_path.as_deref().map(shown),
         mcp_config,
-        agents_snippet: AGENTS_SNIPPET,
+        agents_snippet: connect::AGENTS_SNIPPET,
     };
     emit(json, &out, |o| {
         let config = match &o.mcp_config {
@@ -1429,13 +1310,7 @@ fn serve(cx: Ctx, addr: &str, watch: Option<u64>) -> Result<(), Fail> {
     kb_server::http::check_bind(addr, &cx.config).map_err(Fail::Usage)?;
     let emb = embedder(&cx.config)?;
     let store = cx.store(emb.as_deref())?;
-    let app = std::sync::Arc::new(App {
-        store: Mutex::new(store),
-        config: cx.config,
-        embedder: emb,
-        root: cx.root,
-        db: cx.db,
-    });
+    let app = std::sync::Arc::new(App::new(store, cx.config, emb, cx.root, cx.db));
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

@@ -13,10 +13,10 @@ use kb_core::embed::Embedder;
 use kb_core::model::{
     CONTRACT, Clearance, DeclineCode, DocMeta, EdgeKind, Intent, Lane, Lifecycle,
 };
-use kb_core::patterns::{UUIDV7, find_personal_path, find_raw_secret};
+use kb_core::patterns::{POD_SLUG, UUIDV7, find_personal_path, find_raw_secret};
 use kb_core::pod_uri::PodUri;
 use rusqlite::{OptionalExtension, Row, named_params, params};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 const DOC_COLS: &str = "d.id, d.pod_id, d.path, d.title, d.tldr, d.answers, d.aliases, d.type, d.lifecycle, d.lane, d.authority,
@@ -675,6 +675,123 @@ impl Store {
         Ok(KbGraphResponse {
             contract: CONTRACT,
             root: root.id,
+            nodes,
+            edges,
+        })
+    }
+
+    /// `GET /v1/kb/graph`. Nodes are the documents the lens may see, narrowed by
+    /// `pod` and `lane`; degrees count only edges between those documents, never
+    /// self-edges, so a hidden or unindexed URI never shapes the answer.
+    pub fn vault_graph(
+        &self,
+        lens: &Lens,
+        pod: Option<&str>,
+        lane: Option<Lane>,
+        limit: u32,
+    ) -> KbResult<KbVaultGraphResponse> {
+        if pod.is_some_and(|p| p.len() > 64 || !POD_SLUG.is_match(p)) {
+            return Err(KbError::BadRequest("pod must be a pod slug".into()));
+        }
+        let limit = limit.clamp(1, 5000) as usize;
+        let sql = "SELECT d.id, p.slug, d.lane, d.path, d.title, d.lifecycle, d.type, d.updated_at
+             FROM kb_law_documents d JOIN kb_pods p ON p.id = d.pod_id
+             WHERE p.slug IN (SELECT value FROM json_each(:pods)) AND d.clearance IN (SELECT value FROM json_each(:clear))
+               AND d.scope IN (SELECT value FROM json_each(:scopes))
+               AND (:pod IS NULL OR p.slug = :pod) AND (:lane IS NULL OR d.lane = :lane)";
+        struct Row {
+            node: KbVaultGraphNode,
+            updated_at: String,
+        }
+        let mut rows: Vec<Row> = self
+            .conn
+            .prepare_cached(sql)?
+            .query_map(
+                named_params! {":pods": json(&lens.pods), ":clear": json(&lens.clearances()), ":scopes": json(&lens.scopes),
+                ":pod": pod, ":lane": lane.map(|l| l.as_str())},
+                |r| {
+                    let pod: String = r.get(1)?;
+                    let lane = Lane::parse(&r.get::<_, String>(2)?).unwrap_or(Lane::Law);
+                    let path: String = r.get(3)?;
+                    Ok(Row {
+                        node: KbVaultGraphNode {
+                            id: r.get(0)?,
+                            uri: format!("pod://{pod}/{lane}/{path}"),
+                            pod,
+                            title: r.get(4)?,
+                            lane,
+                            lifecycle: Lifecycle::parse(&r.get::<_, String>(5)?)
+                                .unwrap_or(Lifecycle::Draft),
+                            doc_type: r.get(6)?,
+                            inbound_count: 0,
+                            outbound_count: 0,
+                        },
+                        updated_at: r.get(7)?,
+                    })
+                },
+            )?
+            .collect::<Result<_, _>>()?;
+        let by_id: HashMap<String, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.node.id.clone(), i))
+            .collect();
+        let by_uri: HashMap<String, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.node.uri.clone(), i))
+            .collect();
+        let mut edges: Vec<(usize, usize, EdgeKind)> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut st = self.conn.prepare_cached(
+            "SELECT src_document_id, dst_uri, kind FROM kb_edges WHERE org_id = ?1 ORDER BY src_document_id, dst_uri, kind",
+        )?;
+        let found = st.query_map([&self.org_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for e in found {
+            let (src_id, dst_uri, kind) = e?;
+            let (Some(&s), Some(&d)) = (by_id.get(&src_id), by_uri.get(&dst_uri)) else {
+                continue;
+            };
+            let kind = EdgeKind::parse(&kind).unwrap_or(EdgeKind::Related);
+            if s == d || !seen.insert((s, d, kind)) {
+                continue;
+            }
+            rows[s].node.outbound_count += 1;
+            rows[d].node.inbound_count += 1;
+            edges.push((s, d, kind));
+        }
+        let total = rows.len();
+        let mut order: Vec<usize> = (0..total).collect();
+        let degree = |r: &Row| r.node.inbound_count + r.node.outbound_count;
+        order.sort_by(|&a, &b| {
+            degree(&rows[b])
+                .cmp(&degree(&rows[a]))
+                .then_with(|| rows[b].updated_at.cmp(&rows[a].updated_at))
+                .then_with(|| rows[a].node.uri.cmp(&rows[b].node.uri))
+        });
+        order.truncate(limit);
+        let kept: HashSet<usize> = order.iter().copied().collect();
+        let edges = edges
+            .into_iter()
+            .filter(|(s, d, _)| kept.contains(s) && kept.contains(d))
+            .map(|(s, d, kind)| KbGraphEdge {
+                src_document_id: rows[s].node.id.clone(),
+                src_uri: rows[s].node.uri.clone(),
+                dst_uri: rows[d].node.uri.clone(),
+                kind,
+            })
+            .collect();
+        let nodes = order.iter().map(|&i| rows[i].node.clone()).collect();
+        Ok(KbVaultGraphResponse {
+            contract: CONTRACT,
+            total_nodes: total as u32,
+            truncated: total > limit,
             nodes,
             edges,
         })
