@@ -32,7 +32,7 @@ export interface KnowledgeStudioWorkspaceProps {
   chrome?: 'none' | 'header'
   /** Host-controlled light or dark, applied to Studio's own subtree. Default 'light'. Studio never stores a theme. */
   mode?: ThemeMode
-  /** Studio's global keys (⌘K, /, g h, n, [, ?). Default off, so Console keeps its own shortcuts. */
+  /** Studio's global keys (⌘K, /, g h, n, [, ?) and screen keys (Proposals j k a d e o). Default off, so Console keeps its own shortcuts. */
   shortcuts?: boolean
   /** When set, the host renders the agent surface itself and Studio reports what it is showing. */
   onAgentContext?: (context: AgentContext) => void
@@ -97,7 +97,7 @@ export function KnowledgeStudioWorkspace({ view, search = '', apiBaseUrl = '', l
   const tree = showsLibraryTree(canonical)
   // The theme attributes sit on Studio's own roots, so `mode` themes Studio whatever the host's <html> says.
   return (
-    <StudioRoot apiBaseUrl={apiBaseUrl} linkBase={linkBase} mode={mode} location={{ pathname: path, search }} navigate={navigate}>
+    <StudioRoot apiBaseUrl={apiBaseUrl} linkBase={linkBase} mode={mode} location={{ pathname: path, search }} navigate={navigate} shortcuts={shortcuts}>
       <div className="ks-embed" data-chrome={chrome} data-ds-theme="archway" data-ds-mode={mode}>
         {chrome === 'header' ? <StudioHeader agentButton={!onAgentContext} browse={tree} /> : tree ? <EmbeddedBrowse /> : null}
         <main className="ks-content" data-screen={canonical.screen}>

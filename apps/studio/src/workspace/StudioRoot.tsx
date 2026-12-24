@@ -76,6 +76,8 @@ export interface StudioRootProps {
   /** Embedded location. Without it Studio reads the Next App Router. */
   location?: { pathname: string; search?: string }
   navigate?: HostNavigate
+  /** Window-wide keyboard shortcuts, screen keys such as Proposals triage included. Default on (standalone). */
+  shortcuts?: boolean
   children: ReactNode
 }
 
@@ -84,12 +86,12 @@ export interface StudioRootProps {
  * client. Before mount the docs-ui scope roots carry no mode, so the server HTML inherits whatever
  * the blocking theme script put on <html> and never flashes light under a dark page.
  */
-export function StudioRoot({ apiBaseUrl = '', linkBase = '', mode, location, navigate, children }: StudioRootProps) {
+export function StudioRoot({ apiBaseUrl = '', linkBase = '', mode, location, navigate, shortcuts = true, children }: StudioRootProps) {
   const body = (themeValue: ThemeContextValue, dsMode: ThemeMode | undefined) => {
     const inner = (
       <ThemeContext.Provider value={themeValue}>
         <DsThemeProvider theme="archway" mode={dsMode} canSwitch={!themeValue.controlled}>
-          <KbProvider apiBaseUrl={apiBaseUrl} linkBase={linkBase}>
+          <KbProvider apiBaseUrl={apiBaseUrl} linkBase={linkBase} shortcuts={shortcuts}>
             {children}
           </KbProvider>
         </DsThemeProvider>

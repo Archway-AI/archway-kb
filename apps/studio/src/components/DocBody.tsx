@@ -108,3 +108,17 @@ export function DocBody({
     </div>
   )
 }
+
+/**
+ * The editor's Preview pane: the draft's body (frontmatter dropped) through the same wikilink and link
+ * rules as the reader. It stays on the app surface, so it reads in Instrument Sans, not the docs serif.
+ */
+export function MarkdownPreview({ body, knownUris }: { body: string; knownUris: ReadonlySet<string> }) {
+  return (
+    <div className="ks-doc-body ds-prose ks-md-preview" data-testid="editor-preview">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {linkify(body, knownUris)}
+      </ReactMarkdown>
+    </div>
+  )
+}

@@ -7,6 +7,10 @@ import { createKbClient } from '../src/kb/client.ts'
 import { KbProvider } from '../src/kb/context.tsx'
 import { HostNavigation } from '../src/kb/navigation.tsx'
 import { DocBreadcrumb } from '../src/screens/DocView.tsx'
+import { GraphSvg } from '../src/components/GraphSvg.tsx'
+import { OpenInGraph } from '../src/components/OpenInGraph.tsx'
+import { neighbourhoodView, type GNode, type ViewNode } from '../src/kb/graph-views.ts'
+import { PreviewPopover } from '../src/screens/Library.tsx'
 import { Scores } from '../src/screens/Retrieval.tsx'
 import { V2, fixture, fixtureFetch } from './helpers.ts'
 
@@ -119,5 +123,38 @@ describe('embedded links (linkBase + host navigate)', () => {
     const [crumb] = expectSinglePrefixed(out, 1)
     expect(crumb?.href).toBe(`${BASE}/library?pod=archway`)
     expect(out.html).toContain('aria-current="page"')
+  })
+
+  it('Graph SVG: every document node is a real link with role, tab stop and name', () => {
+    const nodes = fixture.docs.map((d) => ({ uri: d.uri, title: d.meta.title, pod: d.uri.split('/')[2], doc_type: d.meta.type, lane: d.meta.lane, lifecycle: d.meta.lifecycle })) as GNode[]
+    const byUri = new Map(nodes.map((n) => [n.uri, n]))
+    const model = neighbourhoodView({ focus: byUri.get(V2) as GNode, byUri, edges: fixture.edges })
+    const hrefFor = (n: ViewNode) => (n.uri && n.kind === 'doc' ? `/graph?mode=neighbourhood&focus=${encodeURIComponent(n.uri)}` : null)
+    const out = embedded(createElement(GraphSvg, { model, hrefFor }))
+    const internal = expectSinglePrefixed(out, model.nodes.filter((n) => n.kind === 'doc').length)
+    for (const a of internal) {
+      expect(a.role).toBe('link')
+      expect(a.tabIndex).toBe(0)
+      expect(String(a['aria-label'])).not.toBe('')
+    }
+  })
+
+  it('Health and Library: Open in Graph hands off the set with the pod kept', () => {
+    const health = embedded(createElement(OpenInGraph, { set: { source: 'queue', queue: 'zombie-active' }, pod: 'archway', testId: 'open-in-graph' }))
+    const [h] = expectSinglePrefixed(health, 1)
+    expect(h?.href).toBe(`${BASE}/graph?mode=overview&set=queue%3Azombie-active&pod=archway`)
+    const library = embedded(createElement(OpenInGraph, { set: { source: 'library', filters: { lane: 'law', type: 'policy' } }, pod: null, testId: 'library-open-in-graph' }))
+    const [l] = expectSinglePrefixed(library, 1)
+    expect(l?.href).toBe(`${BASE}/graph?mode=overview&set=library%3Alane%3Dlaw%26type%3Dpolicy`)
+  })
+
+  it('Library preview: Open goes through the host', () => {
+    const row = { uri: V2, document: fixture.byUri.get(V2)?.meta, size_bytes: 1, dated_headers: 0, supersession_phrases: 0, broken_links: 0, unnormalized_edges: 0, updated_at: '2026-12-20T09:00:00Z' }
+    const props = { row, trigger: {} as HTMLElement, podLabel: 'Archway', degrees: { inbound: 4, outbound: 2 }, href: '/doc/archway/law/policies/release-policy-v2.md', now: Date.parse('2026-12-24T00:00:00Z'), onClose: () => {} }
+    const out = embedded(createElement(PreviewPopover, props as Parameters<typeof PreviewPopover>[0]))
+    const [open] = expectSinglePrefixed(out, 1)
+    expect(open?.['data-testid']).toBe('preview-open')
+    expect(out.html).toContain('role="dialog"')
+    expect(out.html).toContain('data-testid="preview-inbound">4<')
   })
 })

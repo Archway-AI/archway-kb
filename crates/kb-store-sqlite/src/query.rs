@@ -11,13 +11,16 @@ use crate::search::{
 use kb_core::chunk::context_prefix;
 use kb_core::embed::Embedder;
 use kb_core::model::{
-    CONTRACT, Clearance, DeclineCode, DocMeta, EdgeKind, Intent, Lane, Lifecycle,
+    CONTRACT, Clearance, DeclineCode, DocMeta, EdgeKind, Intent, Lane, Lifecycle, QuarantineReason,
 };
 use kb_core::patterns::{POD_SLUG, UUIDV7, find_personal_path, find_raw_secret};
 use kb_core::pod_uri::PodUri;
 use rusqlite::{OptionalExtension, Row, named_params, params};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
+
+/// Most unresolved links one `GET /v1/kb/graph?include_unresolved=1` returns.
+pub const UNRESOLVED_CAP: usize = 500;
 
 const DOC_COLS: &str = "d.id, d.pod_id, d.path, d.title, d.tldr, d.answers, d.aliases, d.type, d.lifecycle, d.lane, d.authority,
     d.scope, d.clearance, d.valid_from, d.valid_until, d.supersedes, d.superseded_by, d.governs_contracts, d.governs_symbols,
@@ -683,12 +686,15 @@ impl Store {
     /// `GET /v1/kb/graph`. Nodes are the documents the lens may see, narrowed by
     /// `pod` and `lane`; degrees count only edges between those documents, never
     /// self-edges, so a hidden or unindexed URI never shapes the answer.
+    /// `include_unresolved` adds the links from returned documents whose target
+    /// the lens cannot see; see [`Store::unresolved_links`].
     pub fn vault_graph(
         &self,
         lens: &Lens,
         pod: Option<&str>,
         lane: Option<Lane>,
         limit: u32,
+        include_unresolved: bool,
     ) -> KbResult<KbVaultGraphResponse> {
         if pod.is_some_and(|p| p.len() > 64 || !POD_SLUG.is_match(p)) {
             return Err(KbError::BadRequest("pod must be a pod slug".into()));
@@ -787,13 +793,125 @@ impl Store {
                 kind,
             })
             .collect();
-        let nodes = order.iter().map(|&i| rows[i].node.clone()).collect();
+        let nodes: Vec<KbVaultGraphNode> = order.iter().map(|&i| rows[i].node.clone()).collect();
+        let (unresolved, unresolved_truncated) = if include_unresolved {
+            let returned: HashMap<&str, &str> = nodes
+                .iter()
+                .map(|n| (n.id.as_str(), n.uri.as_str()))
+                .collect();
+            let (links, capped) = self.unresolved_links(lens, &returned)?;
+            (Some(links), Some(capped))
+        } else {
+            (None, None)
+        };
         Ok(KbVaultGraphResponse {
             contract: CONTRACT,
             total_nodes: total as u32,
             truncated: total > limit,
             nodes,
             edges,
+            unresolved,
+            unresolved_truncated,
         })
+    }
+
+    /// Links out of `sources` (document id to URI) whose target the lens cannot
+    /// see, sorted by `(src_uri, dst_uri, kind)` and capped at
+    /// [`UNRESOLVED_CAP`]. A target the lens can see is resolved even when the
+    /// `pod`/`lane` filter left it out. Only an operator learns why a target is
+    /// missing, and then only as a code: never a path, title or detail text.
+    fn unresolved_links(
+        &self,
+        lens: &Lens,
+        sources: &HashMap<&str, &str>,
+    ) -> KbResult<(Vec<KbUnresolvedLink>, bool)> {
+        let mut docs = self.conn.prepare_cached(
+            "SELECT 'pod://' || p.slug || '/' || d.lane || '/' || d.path, p.slug, d.scope, d.clearance
+             FROM kb_law_documents d JOIN kb_pods p ON p.id = d.pod_id WHERE d.org_id = ?1",
+        )?;
+        let mut visible = HashSet::new();
+        let mut hidden = HashSet::new();
+        for row in docs.query_map([&self.org_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })? {
+            let (uri, pod, scope, clearance) = row?;
+            let seen = Clearance::parse(&clearance).is_some_and(|c| lens.allows(&pod, &scope, c));
+            if seen {
+                visible.insert(uri);
+            } else {
+                hidden.insert(uri);
+            }
+        }
+        let quarantined: HashMap<String, QuarantineReason> = if lens.can_decide {
+            self.conn
+                .prepare_cached(
+                    "SELECT source_uri, reason FROM kb_ingest_quarantine WHERE org_id = ?1 ORDER BY source_uri, reason",
+                )?
+                .query_map([&self.org_id], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?
+                .filter_map(|row| match row {
+                    Ok((uri, reason)) => QuarantineReason::parse(&reason).map(|q| Ok((uri, q))),
+                    Err(e) => Some(Err(e)),
+                })
+                .collect::<Result<_, _>>()?
+        } else {
+            HashMap::new()
+        };
+        let mut st = self.conn.prepare_cached(
+            "SELECT src_document_id, dst_uri, kind FROM kb_edges WHERE org_id = ?1",
+        )?;
+        let mut links: Vec<KbUnresolvedLink> = Vec::new();
+        let mut seen = HashSet::new();
+        for e in st.query_map([&self.org_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })? {
+            let (src_id, dst_uri, kind) = e?;
+            let Some(&src_uri) = sources.get(src_id.as_str()) else {
+                continue;
+            };
+            if src_uri == dst_uri || visible.contains(&dst_uri) {
+                continue;
+            }
+            let kind = EdgeKind::parse(&kind).unwrap_or(EdgeKind::Related);
+            if !seen.insert((src_uri, dst_uri.clone(), kind)) {
+                continue;
+            }
+            let (reason, quarantine_reason) = if !lens.can_decide {
+                (UnresolvedReason::Unresolved, None)
+            } else if hidden.contains(&dst_uri) {
+                (UnresolvedReason::Hidden, None)
+            } else if let Some(&q) = quarantined.get(&dst_uri) {
+                (UnresolvedReason::NotLoaded, Some(q))
+            } else {
+                (UnresolvedReason::Dangling, None)
+            };
+            links.push(KbUnresolvedLink {
+                src_uri: src_uri.to_string(),
+                dst_uri,
+                kind,
+                reason,
+                quarantine_reason,
+            });
+        }
+        links.sort_by(|a, b| {
+            (&a.src_uri, &a.dst_uri, a.kind.as_str()).cmp(&(
+                &b.src_uri,
+                &b.dst_uri,
+                b.kind.as_str(),
+            ))
+        });
+        let capped = links.len() > UNRESOLVED_CAP;
+        links.truncate(UNRESOLVED_CAP);
+        Ok((links, capped))
     }
 }

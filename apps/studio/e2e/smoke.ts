@@ -32,7 +32,7 @@ const SCREENS = [
   { name: 'new', path: '/new', ready: '[data-testid="new-title"]' },
   { name: 'retrieval', path: '/retrieval?q=release%20policy', ready: '[data-testid="hit-row"]' },
   { name: 'health', path: '/health', ready: '[data-testid="queue-meta"]' },
-  { name: 'graph', path: '/graph', ready: '[data-testid="graph-canvas"]' },
+  { name: 'graph', path: '/graph', ready: '[data-testid="graph-viewport"]' },
   { name: 'proposals', path: '/proposals', ready: '[data-testid="proposal-detail"]' },
   { name: 'pods', path: '/pods', ready: '[data-testid="pod"]' },
   { name: 'editor', path: '/edit/archway/law/policies/release-policy-v2.md', ready: '[data-testid="editor"] .cm-content' },
@@ -219,6 +219,7 @@ async function newDocument(page: Page) {
   await page.getByTestId('new-folder').fill('policies')
   await page.getByTestId('new-title').fill('Holiday freeze window')
   const uri = (await page.getByTestId('new-uri').innerText()).replace(/\s+/g, ' ')
+  await page.getByTestId('inspector-propose').click()
   await page.getByTestId('new-rationale').fill('We need one place for the freeze dates.')
   await page.waitForTimeout(400)
   const [response] = await Promise.all([
@@ -325,11 +326,13 @@ async function editor(page: Page) {
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type('\n\nSee [[pod://personal-operator/evidence/notes/release-thoughts.md]].')
   await page.locator('[data-testid="lint-diagnostic"]', { hasText: /pod boundary/i }).first().waitFor({ timeout: 5000 })
+  await page.getByTestId('inspector-propose').click()
   const disabled = await page.locator('[data-testid="propose-update"]').isDisabled()
   check('editor: inline lint blocks a cross-pod link', disabled, `pod-boundary diagnostic shown; propose disabled=${disabled}`)
 
   await open(page, '/edit/archway/law/policies/release-policy-v2.md', '[data-testid="editor"] .cm-content')
   const raw = await page.locator('[data-testid="editor"] .cm-content').innerText()
+  await page.getByTestId('inspector-propose').click()
   await page.getByTestId('propose-rationale').fill('Clarify the release window.')
   const button = page.getByRole('button', { name: /propose update/i })
   const enabled = await button.isEnabled()
@@ -341,6 +344,7 @@ async function editor(page: Page) {
   check('editor: propose update files a source without scope:', !/^scope:/m.test(raw) && enabled && response.status() === 201, `scope: in source ${/^scope:/m.test(raw)}; button enabled=${enabled}; POST /v1/kb/proposals ${response.status()}`)
 
   await open(page, '/edit/archway/law/policies/release-policy-v2.md', '[data-testid="editor"] .cm-content')
+  await page.getByTestId('inspector-rename').click()
   await page.locator('[data-testid="rename-open"]').click()
   await page.locator('[data-testid="rename-input"]').fill(RENAMED_URI)
   await page.locator('[data-testid="rename-preview"]').click()
@@ -358,13 +362,223 @@ async function editor(page: Page) {
   check('rename: confirm files a proposal', /open/i.test(result), result.replace(/\s+/g, ' '))
 }
 
+const DEPLOY_URI = 'pod://archway/law/runbooks/deploy-checklist.md'
+const ADR_URI = 'pod://archway/law/decisions/adr-release-freeze.md'
+const GRAPH_MODES = [
+  { mode: 'overview', path: '/graph?mode=overview' },
+  { mode: 'overview-types', path: '/graph?mode=overview&group=types' },
+  { mode: 'neighbourhood', path: `/graph?mode=neighbourhood&focus=${encodeURIComponent(V2_URI)}` },
+  { mode: 'impact', path: `/graph?mode=impact&focus=${encodeURIComponent(V2_URI)}` },
+  { mode: 'lineage', path: `/graph?mode=lineage&focus=${encodeURIComponent(V2_URI)}` },
+  { mode: 'path', path: `/graph?mode=path&from=${encodeURIComponent(DEPLOY_URI)}&to=${encodeURIComponent(ADR_URI)}` },
+] as const
+
+/** Every SVG label and caption, boxed in screen space (getBBox through getCTM), and the pairs that overlap. */
+async function labelCollisions(page: Page) {
+  return page.evaluate(() => {
+    const svg = document.querySelector('[data-testid="graph-svg"]') as SVGSVGElement | null
+    if (!svg) return { labels: -1, collisions: -1, pairs: [] as string[] }
+    const els = [...svg.querySelectorAll<SVGTextElement>('[data-graph-label], [data-graph-caption]')]
+    const boxes = els.map((el) => {
+      const b = el.getBBox()
+      const m = el.getCTM() ?? svg.createSVGMatrix()
+      const pts = [
+        [b.x, b.y],
+        [b.x + b.width, b.y],
+        [b.x, b.y + b.height],
+        [b.x + b.width, b.y + b.height],
+      ].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m))
+      const xs = pts.map((p) => p.x)
+      const ys = pts.map((p) => p.y)
+      return { text: el.textContent ?? '', x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
+    })
+    const pairs: string[] = []
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!
+        const b = boxes[j]!
+        if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) pairs.push(`${a.text} × ${b.text}`)
+      }
+    return { labels: boxes.length, collisions: pairs.length, pairs: pairs.slice(0, 3) }
+  })
+}
+
+async function graphModes(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  for (const scheme of SCHEMES) {
+    await page.emulateMedia({ colorScheme: scheme })
+    for (const g of GRAPH_MODES) {
+      await open(page, g.path, '[data-testid="graph-svg"]')
+      await page.waitForTimeout(150)
+      const r = await labelCollisions(page)
+      const links = await page.locator('[data-testid="graph-svg"] a[role="link"][tabindex="0"][aria-label]').count()
+      check(`graph: ${g.mode} labels never overlap @ 1440 ${scheme}`, r.labels > 0 && r.collisions === 0, `${r.labels} labels, ${r.collisions} intersections ${r.pairs.join(' | ')}; ${links} keyboard links`)
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await open(page, '/graph?mode=cluster', '[data-testid="graph-canvas"]')
+  await page.waitForTimeout(400)
+  const placed = Number((await page.locator('[data-testid="graph-canvas"]').getAttribute('data-labels')) ?? '0')
+  check('graph: cluster map places labels', placed > 0, `${placed} labels placed without overlap`)
+  const totals = await page.locator('[data-testid="graph-totals"]').innerText()
+  const kpis = await page.locator('.ks-kpi').count()
+  check('graph: one calm totals line, no KPI cards', kpis === 0 && /\d/.test(totals), totals.replace(/\s+/g, ' '))
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, `/graph?mode=neighbourhood&focus=${encodeURIComponent(V2_URI)}`, '[data-testid="list-twin"]')
+  const px = await overflow(page)
+  const links = await page.locator('[data-testid="twin-link"]').count()
+  const toggle = await page.getByTestId('graph-view-graph').innerText()
+  check('graph: 390px opens the List twin with no overflow', px === 0 && links > 0 && /show graph/i.test(toggle), `overflow ${px}px; ${links} list links; toggle "${toggle}"`)
+  await page.setViewportSize({ width: 1440, height: 900 })
+}
+
+async function healthToGraph(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/health?queue=overdue-runbooks', '[data-testid="queue-meta"][data-queue="overdue-runbooks"]')
+  const summary = await page.locator('[data-testid="health-summary"] tbody tr').count()
+  check('health: summary table lists every metric', summary === 7, `${summary} rows`)
+  const rows = Number(await page.getByTestId('queue-meta').getAttribute('data-rows'))
+  await page.getByTestId('open-in-graph').click()
+  await page.waitForURL((u) => u.pathname.endsWith('/graph') && u.searchParams.get('set') === 'queue:overdue-runbooks', { timeout: 5000 })
+  const banner = page.getByTestId('set-banner')
+  await banner.waitFor()
+  const size = Number(await banner.getAttribute('data-size'))
+  const text = (await banner.innerText()).replace(/\s+/g, ' ')
+  await page.getByTestId('overview-group-types').click()
+  await page.locator('[data-testid="graph-node"][data-dim="true"]').first().waitFor({ timeout: 5000 })
+  const dim = await page.locator('[data-testid="graph-node"][data-dim="true"]').count()
+  const lit = await page.locator('[data-testid="graph-node"]:not([data-dim])').count()
+  check('health → graph: Open in Graph highlights the queue', size === rows && dim > 0 && lit > 0 && /Highlighting .*Overdue/i.test(text), `set=queue:overdue-runbooks; ${size} docs (queue ${rows}); ${lit} lit, ${dim} dimmed; "${text}"`)
+  await page.getByTestId('set-back').click()
+  await page.waitForURL((u) => u.pathname.endsWith('/health'), { timeout: 5000 })
+  await page.locator('[data-testid="queue-meta"][data-queue="overdue-runbooks"]').waitFor({ timeout: 5000 })
+  check('health → graph: Back to Health restores the queue', new URL(page.url()).searchParams.get('queue') === 'overdue-runbooks', page.url())
+
+  await open(page, '/health?queue=broken-links', '[data-testid="queue-meta"][data-queue="broken-links"]')
+  const breakdown = page.getByTestId('links-breakdown')
+  await breakdown.waitFor({ timeout: 5000 })
+  const head = (await breakdown.locator('thead').innerText()).replace(/\s+/g, ' ')
+  check('health: lens-honest links breakdown (operator)', (await breakdown.getAttribute('data-operator')) === 'true' && /Missing \(dangling\).*Hidden.*Not loaded/.test(head), head)
+  await page.getByTestId('health-view-timeline').click()
+  await page.locator('[data-testid="health-timeline"] .ks-timeline__month').first().waitFor({ timeout: 5000 })
+  const months = await page.locator('[data-testid="health-timeline"] .ks-timeline__month').count()
+  check('health: timeline view groups by month', months > 0, `${months} months`)
+}
+
+async function libraryPreview(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/library', '[data-testid="library-preview"]')
+  const trigger = page.getByTestId('library-preview').first()
+  await trigger.click()
+  const pop = page.getByTestId('library-preview-popover')
+  await pop.waitFor()
+  const width = await pop.evaluate((el) => el.getBoundingClientRect().width)
+  await page.locator('[data-testid="preview-inbound"]').filter({ hasNotText: '…' }).waitFor({ timeout: 5000 })
+  const inbound = await page.getByTestId('preview-inbound').innerText()
+  await page.keyboard.press('Escape')
+  await pop.waitFor({ state: 'detached' })
+  const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))
+  check('library: Preview opens, Esc closes and returns focus', width <= 520 && /^\d/.test(inbound) && focused === 'library-preview', `width ${Math.round(width)}px; links in ${inbound}; focus on ${focused}`)
+  await page.locator('[data-testid="library-preview"]').nth(1).focus()
+  await page.keyboard.press('p')
+  await pop.waitFor()
+  await page.mouse.click(5, 5)
+  await pop.waitFor({ state: 'detached' })
+  check('library: p previews the focused row; outside click dismisses', true, 'popover opened with p and closed on outside click')
+  await page.getByTestId('library-group-type').click()
+  await page.locator('[data-testid="library-group-section"]').nth(1).waitFor({ timeout: 5000 })
+  const groups = await page.locator('[data-testid="library-group-section"]').count()
+  check('library: group by type', groups > 1, `${groups} groups`)
+  const graphHref = await page.getByTestId('library-open-in-graph').getAttribute('href')
+  check('library: Open in Graph carries the filters', /\/graph\?mode=overview&set=library%3A/.test(graphHref ?? ''), graphHref ?? '')
+}
+
+async function editorAuthoring(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/edit/archway/law/policies/release-policy-v2.md', '[data-testid="editor"] .cm-content')
+  const split = await page.getByTestId('editor-pane-split').getAttribute('aria-pressed')
+  const preview = page.getByTestId('editor-preview')
+  await preview.waitFor()
+  const font = await preview.evaluate((el) => getComputedStyle(el.querySelector('p, li, h2') ?? el).fontFamily)
+  check('editor: Split by default at 1440 with a Sans preview', split === 'true' && /Instrument Sans/.test(font) && !/Serif/.test(font), `split pressed=${split}; preview font ${font}`)
+  await page.getByTestId('editor-pane-preview').click()
+  await page.locator('.ks-editor__panes[data-pane="preview"]').waitFor({ timeout: 5000 })
+  const hidden = await page.locator('[data-testid="editor"]').isHidden()
+  await page.getByTestId('editor-pane-split').click()
+  await page.locator('.ks-editor__panes[data-pane="split"]').waitFor({ timeout: 5000 })
+  check('editor: Preview hides the editor', hidden, `editor hidden in Preview=${hidden}`)
+
+  await page.locator('[data-testid="editor"] .cm-content').click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type('\n\nSee [[deploy check')
+  const option = page.locator('.cm-tooltip-autocomplete li', { hasText: 'Deploy Checklist' }).first()
+  await option.waitFor({ timeout: 5000 })
+  await page.keyboard.press('Enter')
+  const text = await page.locator('[data-testid="editor"] .cm-content').innerText()
+  check('editor: [[ completes to a pod:// wikilink', text.includes(`[[${DEPLOY_URI}|Deploy Checklist]]`), text.split('\n').slice(-1)[0] ?? '')
+
+  await page.getByTestId('frontmatter-open').click()
+  await page.getByTestId('frontmatter-drawer').waitFor()
+  await page.getByTestId('fm-scope').fill('team:release')
+  await page.getByTestId('fm-apply').click()
+  await page.getByTestId('frontmatter-drawer').waitFor({ state: 'hidden' })
+  const after = await page.locator('[data-testid="editor"] .cm-content').innerText()
+  check('editor: Frontmatter drawer writes back to the Markdown', /^scope: team:release$/m.test(after) && after.includes(`[[${DEPLOY_URI}|Deploy Checklist]]`), 'scope: team:release written; body kept')
+
+  await open(page, '/edit/archway/law/policies/release-policy-v2.md?focus=frontmatter', '[data-testid="frontmatter-drawer"]')
+  check('editor: ?focus=frontmatter opens the drawer', await page.getByTestId('frontmatter-drawer').isVisible(), 'drawer open on load')
+  await page.keyboard.press('Escape')
+}
+
+async function proposalsTriage(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/proposals', '[data-testid="proposals-suggestions"]')
+  const requests = await page.getByTestId('proposals-requests').isVisible()
+  const batch = page.getByTestId('proposal-batch').filter({ hasText: 'Codex filed' }).first()
+  const head = (await batch.getByTestId('batch-toggle').innerText()).replace(/\s+/g, ' ')
+  const pills = await page.getByTestId('agent-pill').count()
+  check('proposals: Requests and Suggestions, one agent batch', requests && /Codex filed 3 proposals · 14:02/.test(head) && pills > 0, `"${head}"; ${pills} agent pills`)
+
+  await batch.locator('[data-testid="proposal-item"]').first().click()
+  await page.getByTestId('diff-mode-split').click()
+  await page.locator('[data-testid="proposal-diff"][data-mode="split"]').waitFor()
+  await page.getByTestId('diff-mode-rendered').click()
+  await page.locator('[data-testid="proposal-detail"] [data-testid="editor-preview"]').waitFor()
+  check('proposals: Split and Rendered diff views', true, 'split rows and rendered Markdown shown')
+  await page.getByTestId('diff-mode-unified').click()
+
+  const current = async () => page.locator('[data-testid="proposal-item"][aria-current="true"]').getAttribute('data-proposal-id')
+  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  const before = await current()
+  await page.keyboard.press('j')
+  const afterJ = await current()
+  await page.keyboard.press('k')
+  const afterK = await current()
+  await page.keyboard.press('a')
+  const armed = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))
+  const stillOpen = await page.locator('[data-testid="proposal-detail"] .ks-chip', { hasText: 'open' }).count()
+  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('d')
+  await page.keyboard.press('2')
+  const code = await page.getByTestId('decline-code').inputValue()
+  check('proposals: keyboard triage (j/k, a arms only, d then 1–5)', afterJ !== before && afterK === before && armed === 'accept' && stillOpen > 0 && code === 'wrong_judgment', `j ${before?.slice(-4)}→${afterJ?.slice(-4)}, k →${afterK?.slice(-4)}; a focused ${armed}, still open=${stillOpen > 0}; d,2 → ${code}`)
+
+  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  await batch.getByTestId('accept-all-clean').click()
+  const progress = page.getByTestId('batch-progress')
+  await progress.filter({ hasText: /accepted 3 of 3/ }).waitFor({ timeout: 10_000 })
+  const left = await page.getByTestId('proposal-batch').filter({ hasText: 'Codex filed' }).count()
+  check('proposals: Accept all clean decides the batch in order', left === 0, `${(await progress.innerText()).replace(/\s+/g, ' ')}; Codex batch left in Open: ${left}`)
+}
+
 async function main() {
   mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ executablePath: CHROMIUM, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
     watch(page)
-    const steps: Array<(page: Page, browser: Browser) => Promise<void>> = [renders, typography, reader, palette, live, newDocument, redirects, retrieval, health, editor]
+    const steps: Array<(page: Page, browser: Browser) => Promise<void>> = [renders, typography, reader, palette, live, newDocument, redirects, retrieval, health, healthToGraph, graphModes, libraryPreview, editorAuthoring, editor, proposalsTriage]
     for (const step of steps) {
       try {
         await step(page, browser)

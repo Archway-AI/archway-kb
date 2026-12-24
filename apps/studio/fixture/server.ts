@@ -25,6 +25,7 @@ import { buildIndex, clampLens, exclusionReason, search } from './search.ts'
 import { KbPodAttachRequest, KbPodDetachRequest, KbRenamePreviewRequest, type KbPodRow } from '../src/kb/gaps.ts'
 import { LENS_PRESETS } from '../src/kb/lenses.ts'
 import { estimateTokens } from '../src/kb/markdown.ts'
+import { findWikilinks } from '../src/kb/paths.ts'
 import { rewriteLine, validateRenameTarget } from '../src/kb/rename.ts'
 
 type Json = Record<string, unknown>
@@ -84,6 +85,9 @@ function seedProposals(fx: Fixture): Proposal[] {
   const v2 = at('pod://archway/law/policies/release-policy-v2.md')
   const deploy = at('pod://archway/law/runbooks/deploy-checklist.md')
   const alpha = at('pod://client-alpha/law/policies/release-policy.md')
+  const retro = at('pod://archway/evidence/reports/release-retro-2026-q4.md')
+  const ticket = at('pod://archway/evidence/tickets/release-ticket-6.md')
+  const support = at('pod://archway/evidence/tickets/support-ticket-13.md')
   const edit = (source: string, extra: string) => {
     const lines = source.split('\n')
     const h1 = lines.findIndex((l) => l.startsWith('# '))
@@ -143,6 +147,16 @@ function seedProposals(fx: Fixture): Proposal[] {
       rationale: 'Superseded by a fuller draft.',
       status: 'withdrawn',
     }),
+    // One agent filing a burst of evidence-lane suggestions within ten minutes: a batch in the inbox.
+    ...(
+      [
+        { doc: retro, hhmm: '14:02', line: 'Two Friday rollbacks traced to missing on-call sign-off.', why: 'Adds the rollback count from the incident log.' },
+        { doc: ticket, hhmm: '14:05', line: 'Linked the rollback ticket to the release retro.', why: 'Cross-links the ticket to the retro it fed.' },
+        { doc: support, hhmm: '14:09', line: 'Customer impact was limited to the EU checkout flow.', why: 'Records the scope of customer impact.' },
+      ] as const
+    ).map(({ doc, hhmm, line, why }, i) =>
+      base(5 + i, { proposed_by: 'codex', target_document_id: doc.meta.id, proposed_markdown: edit(doc.source, line), rationale: why, created_at: `2026-12-23T${hhmm}:00.000Z` }),
+    ),
   ]
 }
 
@@ -257,7 +271,17 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
         const nodes = all.slice(0, limit)
         const kept = new Set(nodes.map((n) => n.uri))
         const edges = fx.edges.filter((e) => e.src_uri !== e.dst_uri && kept.has(e.src_uri) && kept.has(e.dst_uri))
-        return ok({ total_nodes: all.length, truncated: all.length > nodes.length, nodes, edges })
+        const flag = r.query.get('include_unresolved')
+        if (flag !== null && !['', '0', 'false', '1', 'true'].includes(flag)) throw new HttpError(400, 'invalid_request', 'include_unresolved must be 1 or 0')
+        if (flag !== '1' && flag !== 'true') return ok({ total_nodes: all.length, truncated: all.length > nodes.length, nodes, edges })
+        // Body links to URIs nothing holds. Like kb-server, only an operator learns why one is missing;
+        // the fixture calls every third one quarantined.
+        const unresolved = fx.docs
+          .filter((d) => kept.has(d.uri))
+          .flatMap((d) => findWikilinks(d.body).filter((l) => l.target.startsWith('pod://') && !fx.byUri.has(l.target)).map((l) => ({ src_uri: d.uri, dst_uri: l.target, kind: 'related' as const })))
+          .sort((a, b) => a.src_uri.localeCompare(b.src_uri) || a.dst_uri.localeCompare(b.dst_uri))
+          .map((u, i) => (operator ? (i % 3 === 2 ? { ...u, reason: 'not_loaded', quarantine_reason: 'malformed' } : { ...u, reason: 'dangling' }) : { ...u, reason: 'unresolved' }))
+        return ok({ total_nodes: all.length, truncated: all.length > nodes.length, nodes, edges, unresolved: unresolved.slice(0, 500), unresolved_truncated: unresolved.length > 500 })
       },
     ],
     ['GET', /^\/v1\/kb\/pods$/, () => ok({ is_hub: true, can_manage: operator, pods: podRows() })],

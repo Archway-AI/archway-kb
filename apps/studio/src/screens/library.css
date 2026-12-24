@@ -2,10 +2,38 @@
   min-width: 0;
 }
 
+.ks-library__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.ks-library__spacer {
+  flex: 1 1 auto;
+}
+
+.ks-library__group + .ks-library__group {
+  margin-top: 1.5rem;
+}
+
+.ks-library__group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
 .ks-library__list {
-  display: none;
+  display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .ks-library__table {
@@ -13,13 +41,97 @@
   overflow-x: auto;
 }
 
+.ks-library__title-cell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ks-library__preview-btn {
+  padding: 0.0625rem 0.4375rem;
+  font-size: 0.75rem;
+  color: var(--ds-muted);
+  background: transparent;
+}
+
+.ks-library__preview-btn[aria-expanded='true'] {
+  color: var(--ds-foreground);
+  background: var(--ds-hover);
+}
+
+.ks-library__more {
+  margin: 1rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ks-preview {
+  position: fixed;
+  z-index: 40;
+  width: min(520px, calc(100vw - 16px));
+  max-width: 520px;
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-card);
+  box-shadow: var(--ds-shadow-float);
+  font-size: 0.875rem;
+}
+
+.ks-preview:focus {
+  outline: none;
+}
+
+.ks-preview:focus-visible {
+  box-shadow: var(--ds-shadow-float), 0 0 0 2px var(--ds-focus);
+}
+
+.ks-preview__title {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.ks-preview__tldr {
+  margin: 0 0 0.75rem;
+  color: var(--ds-muted);
+}
+
+.ks-preview__props {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.ks-preview__props dt {
+  color: var(--ds-dim);
+}
+
+.ks-preview__props dd {
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-preview__uri {
+  margin: 0 0 0.75rem;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.ks-preview__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 @media (max-width: 899px) {
-  .ks-library__table {
-    display: none;
-  }
-  .ks-library__list {
-    display: flex;
-  }
   .ks-filterbar .ks-field {
     flex: 1 1 9rem;
   }

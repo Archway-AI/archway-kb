@@ -1,7 +1,9 @@
 //! Request and response shapes from `packages/kb-contract/src/tools.ts`, field
 //! for field. Unknown input fields are rejected, as with `z.strictObject`.
 
-use kb_core::model::{Clearance, DeclineCode, DocMeta, EdgeKind, Intent, Lane, Lifecycle};
+use kb_core::model::{
+    Clearance, DeclineCode, DocMeta, EdgeKind, Intent, Lane, Lifecycle, QuarantineReason,
+};
 use kb_core::patterns::{DOC_TYPE, POD_SLUG, SCOPE, UUIDV7};
 use kb_core::pod_uri::PodUri;
 use serde::{Deserialize, Serialize};
@@ -547,6 +549,37 @@ pub struct KbVaultGraphResponse {
     pub truncated: bool,
     pub nodes: Vec<KbVaultGraphNode>,
     pub edges: Vec<KbGraphEdge>,
+    /// Present only for `include_unresolved=1`, so the default body is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unresolved: Option<Vec<KbUnresolvedLink>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unresolved_truncated: Option<bool>,
+}
+
+/// Why a link from a returned document has no visible target. A caller without
+/// the operator capability only ever gets `Unresolved`, so a target outside its
+/// lens reads exactly like one that does not exist.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UnresolvedReason {
+    Unresolved,
+    /// Operator only: no document or quarantined file holds the URI.
+    Dangling,
+    /// Operator only: a document holds the URI but the caller's lens excludes it.
+    Hidden,
+    /// Operator only: the file was quarantined at ingest.
+    NotLoaded,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct KbUnresolvedLink {
+    pub src_uri: String,
+    pub dst_uri: String,
+    pub kind: EdgeKind,
+    pub reason: UnresolvedReason,
+    /// The quarantine code alone, never its detail text, for `NotLoaded`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quarantine_reason: Option<QuarantineReason>,
 }
 
 #[derive(Debug, Clone, Serialize)]

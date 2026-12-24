@@ -16,6 +16,7 @@ import {
   type ViewTransform,
 } from '../kb/graph.ts'
 import type { KbVaultGraphEdge, KbVaultGraphNode } from '../kb/gaps.ts'
+import { placeCanvasLabels, type LabelCandidate } from '../kb/graph-views.ts'
 
 export interface GraphCanvasApi {
   zoomIn: () => void
@@ -218,27 +219,49 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       }
       if (selected >= 0) labelled.add(selected)
       if (hoverRef.current >= 0) labelled.add(hoverRef.current)
-      const strong = new Set([selected, hoverRef.current])
+      // Selected, then hovered, then hubs, then degree: a label is drawn only where it clears the
+      // ones already placed, so labels never overlap at any zoom.
+      const hubIdx = new Set([...p.hubs].map((u) => L.index.get(u)).filter((i): i is number => i !== undefined))
+      const fontFor = (px: number) => `${px >= 13 ? 600 : 500} ${px}px ${font}`
+      const candidates: LabelCandidate[] = []
       for (const i of labelled) {
         const n = nodes[i]
         if (!n) continue
-        const sx = (L.x[i] as number) * s + tx
-        const sy = (L.y[i] as number) * s + ty - screenRadius(i) - 6
-        if (sx < -200 || sx > w + 200 || sy < -20 || sy > h + 20) continue
-        ctx.font = `${strong.has(i) ? 600 : 500} ${strong.has(i) ? 13 : 11.5}px ${font}`
-        const text = n.title.length > 42 ? `${n.title.slice(0, 41)}…` : n.title
-        const tw = ctx.measureText(text).width
-        ctx.globalAlpha = strong.has(i) ? 0.96 : 0.82
+        const strong = i === selected || i === hoverRef.current
+        const px = strong ? 13 : 11.5
+        candidates.push({
+          key: i,
+          x: (L.x[i] as number) * s + tx,
+          y: (L.y[i] as number) * s + ty - screenRadius(i) - 6,
+          text: n.title.length > 42 ? `${n.title.slice(0, 41)}…` : n.title,
+          px,
+          priority: (i === selected ? 4e9 : i === hoverRef.current ? 3e9 : hubIdx.has(i) ? 2e9 : 0) + degree(n),
+          pin: strong,
+        })
+      }
+      const placed = placeCanvasLabels(candidates, {
+        width: w,
+        height: h,
+        measure: (text, px) => {
+          ctx.font = fontFor(px)
+          return ctx.measureText(text).width
+        },
+      })
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'alphabetic'
+      for (const l of placed) {
+        const strong = l.px >= 13
+        ctx.font = fontFor(l.px)
+        ctx.globalAlpha = strong ? 0.96 : 0.82
         ctx.fillStyle = labelBg
         ctx.beginPath()
-        ctx.roundRect(sx - tw / 2 - 5, sy - 13, tw + 10, 17, 5)
+        ctx.roundRect(l.box.x, l.box.y, l.box.w, l.box.h, 5)
         ctx.fill()
         ctx.globalAlpha = 1
         ctx.fillStyle = fg
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'alphabetic'
-        ctx.fillText(text, sx, sy)
+        ctx.fillText(l.text, l.x, l.y)
       }
+      canvas.dataset.labels = String(placed.length)
     }
 
     const requestDraw = () => {
