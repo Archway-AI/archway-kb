@@ -15,6 +15,19 @@ describe('kb client', () => {
     await expect(client.search({ query: '   ' })).rejects.toThrow()
   })
 
+  it('passes an abort signal through to fetch, so a stale palette search can be cancelled', async () => {
+    let seen: AbortSignal | null | undefined
+    const client = createKbClient('', async (input, init) => {
+      seen = init?.signal
+      return fixtureFetch(input, init)
+    })
+    const abort = new AbortController()
+    await client.search({ query: 'release' }, { signal: abort.signal })
+    expect(seen).toBe(abort.signal)
+    await client.search({ query: 'release' })
+    expect(seen).toBeUndefined()
+  })
+
   it('turns KbError bodies into KbHttpError', async () => {
     const client = createKbClient('', fixtureFetch)
     const err = await client.readDocument('019b4a2e-ffff-7fff-8fff-ffffffffffff').catch((e: unknown) => e)

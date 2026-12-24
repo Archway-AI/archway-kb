@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { EdgesRail } from '../src/components/EdgesRail.tsx'
 import { localNeighbourhood } from '../src/components/LocalGraphCard.tsx'
 import { createKbClient } from '../src/kb/client.ts'
+import { HostNavigation } from '../src/kb/navigation.tsx'
 import { V2, fixture, fixtureFetch } from './helpers.ts'
 
 const client = createKbClient('', fixtureFetch)
@@ -20,7 +21,7 @@ describe('LocalGraphCard in the Reader rail', () => {
   it('renders inside EdgesRail from the edges the rail already has', async () => {
     const graph = await client.documentGraph(id, 1)
     const { inbound, outbound } = localNeighbourhood(graph, V2)
-    const html = renderToStaticMarkup(createElement(EdgesRail, { graph, uri: V2, href: (p: string) => `/base${p}` }))
+    const html = renderToStaticMarkup(createElement(HostNavigation, { pathname: '/', linkBase: '/base', navigate: () => {}, children: createElement(EdgesRail, { graph, uri: V2 }) }))
     expect(html).toContain('data-testid="local-graph"')
     expect(html).toContain('viewBox="0 0 240 170"')
     expect(html.match(/data-side="in"/g)).toHaveLength(Math.min(6, inbound.length))

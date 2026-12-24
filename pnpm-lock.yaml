@@ -20,8 +20,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/kb-contract
       '@archwayai/ui':
-        specifier: 0.3.0
-        version: 0.3.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.13.2
+        version: 0.13.2(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@codemirror/commands':
         specifier: ^6.11.2
         version: 6.11.2
@@ -46,6 +46,12 @@ importers:
       '@fontsource/instrument-sans':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/instrument-serif':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@lezer/highlight':
+        specifier: ^1.2.5
+        version: 1.2.5
       lucide-react:
         specifier: 1.95.0
         version: 1.95.0(@types/react@19.3.4)(react@19.3.1)
@@ -155,8 +161,8 @@ packages:
       '@archwayai/cms-core':
         optional: true
 
-  '@archwayai/ui@0.3.0':
-    resolution: {integrity: sha512-W/AIpPFlbxHAKDHC9ioPbmGbuxB83dqmin2hbDl4BdKWscX/m1my8JIebuDPi6NAVR22hl5m5GfJn4ilm3Bvqg==}
+  '@archwayai/ui@0.13.2':
+    resolution: {integrity: sha512-IsmJqZ7lYFpA8MNCD35ELEe29mSULNioqFJAiDEg1T25N/7yItpmeJ6E+D3uFcHCD3Hu1kItKUEGrl029EsHlg==}
     engines: {node: '>=22.6.0', pnpm: '>=10.0.0'}
     peerDependencies:
       lucide-react: '>=0.445 <2'
@@ -409,6 +415,9 @@ packages:
 
   '@fontsource/instrument-sans@5.3.1':
     resolution: {integrity: sha512-7hsh0pFGn3jEAUkN5cxGUurdRQiUr/6RTdDbLMVpSk7Xj5gNnp2U81cwghtlzsb7cUJhZB5/ahVDzJhthaZcvg==}
+
+  '@fontsource/instrument-serif@5.3.1':
+    resolution: {integrity: sha512-Z1xRLMeqGfl774ebhwMG7LeOjheQVb/y8vonL7stYirkT/tKA506JJr2Pa0gwHBaiYMMf6CN+cw9bpPhBKdhHQ==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2838,7 +2847,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@archwayai/ui@0.3.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@archwayai/ui@0.13.2(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       clsx: 2.1.1
       radix-ui: 1.9.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -3153,6 +3162,8 @@ snapshots:
   '@fontsource/geist-mono@5.3.1': {}
 
   '@fontsource/instrument-sans@5.3.1': {}
+
+  '@fontsource/instrument-serif@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

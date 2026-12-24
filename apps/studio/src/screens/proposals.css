@@ -52,7 +52,7 @@
 }
 
 .ks-proposals__item:focus-visible {
-  outline: 2px solid var(--ds-accent);
+  outline: 2px solid var(--ds-focus, var(--ds-foreground));
   outline-offset: 2px;
 }
 
@@ -282,4 +282,20 @@
   .ks-diff__line {
     grid-template-columns: 2rem 2rem 1rem minmax(0, 1fr);
   }
+}
+
+.ks-proposals__col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.ks-proposals__more {
+  align-self: flex-start;
+}
+
+.ks-proposals__partial {
+  margin: -0.5rem 0 1rem;
+  font-size: 0.8125rem;
 }

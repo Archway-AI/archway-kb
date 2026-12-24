@@ -64,5 +64,7 @@ export async function proxyKb(req: Request, env: Env = process.env): Promise<Res
     const value = upstream.headers.get(name)
     if (value !== null) out.set(name, value)
   }
+  // Event streams must reach the browser as they are written: ask buffering proxies (nginx) not to hold them.
+  if (upstream.headers.get('content-type')?.includes('text/event-stream')) out.set('x-accel-buffering', 'no')
   return new Response(upstream.body, { status: upstream.status, headers: out })
 }

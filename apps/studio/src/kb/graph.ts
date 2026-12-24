@@ -38,7 +38,11 @@ export const degree = (n: Pick<KbVaultGraphNode, 'inbound_count' | 'outbound_cou
 export const nodeRadius = (deg: number) => Math.min(14, 3 + 1.6 * Math.sqrt(deg))
 
 /** Theme tokens read at draw time, ordered so neighbours in the list differ most in hue. */
-export const POD_COLOR_VARS = ['--ds-accent', '--ds-info', '--ds-warning-dot', '--ds-danger', '--ds-success', '--ds-muted', '--ds-warning', '--ds-danger-dot'] as const
+/**
+ * Categorical pod hues, defined in studio.css for light and dark. None is red or amber, so a pod color
+ * never reads as a warning or an error.
+ */
+export const POD_COLOR_VARS = ['--ks-pod-1', '--ks-pod-2', '--ks-pod-3', '--ks-pod-4', '--ks-pod-5', '--ks-pod-6', '--ks-pod-7', '--ks-pod-8'] as const
 
 /** Sorted-slug order, so a pod keeps its color whatever order the server lists pods in. */
 export function assignPodColors(slugs: Iterable<string>): Map<string, (typeof POD_COLOR_VARS)[number]> {

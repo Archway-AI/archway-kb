@@ -1,10 +1,10 @@
 'use client'
 
-import Link from 'next/link'
 import type { z } from 'zod'
 import { EDGE_KINDS, type KbGraphResponse } from '@archwayai/kb-contract'
+import { StudioLink } from '../kb/navigation.tsx'
 import { uriSegments } from '../kb/paths.ts'
-import { LocalGraphCard } from './LocalGraphCard.tsx'
+import { LocalGraphCard, localNeighbourhood } from './LocalGraphCard.tsx'
 
 type Graph = z.infer<typeof KbGraphResponse>
 
@@ -26,11 +26,25 @@ function group(items: EdgeItem[]) {
   return EDGE_KINDS.map((kind) => ({ kind, items: items.filter((i) => i.kind === kind) })).filter((g) => g.items.length > 0)
 }
 
-/** Typed backlinks (edges that point here) and outbound edges, grouped by archway.kb.v1 edge kind. */
-export function EdgesRail({ graph, uri, href, navigate }: { graph: Graph; uri: string; href: (p: string) => string; navigate?: (path: string) => void }) {
+export function edgeLists(graph: Graph, uri: string) {
   const title = new Map(graph.nodes.map((n) => [n.uri, n.title]))
   const inbound = graph.edges.filter((e) => e.dst_uri === uri && e.src_uri !== uri).map((e) => ({ uri: e.src_uri, title: title.get(e.src_uri) ?? e.src_uri, kind: e.kind }))
   const outbound = graph.edges.filter((e) => e.src_uri === uri && e.dst_uri !== uri).map((e) => ({ uri: e.dst_uri, title: title.get(e.dst_uri) ?? e.dst_uri, kind: e.kind }))
+  return { inbound, outbound }
+}
+
+/** `N in · M out`, counting each linked document once per side. */
+export function connectionCounts(graph: Graph, uri: string) {
+  const { inbound, outbound } = localNeighbourhood(graph, uri)
+  return { inbound: inbound.length, outbound: outbound.length }
+}
+
+/**
+ * Connections: the 1-hop local graph, then typed backlinks (edges that point here) and outbound
+ * edges grouped by archway.kb.v1 edge kind. Rendered once per document page.
+ */
+export function EdgesRail({ graph, uri }: { graph: Graph; uri: string }) {
+  const { inbound, outbound } = edgeLists(graph, uri)
 
   const list = (items: EdgeItem[], direction: 'in' | 'out', testId: string) =>
     items.length === 0 ? (
@@ -44,9 +58,9 @@ export function EdgesRail({ graph, uri, href, navigate }: { graph: Graph; uri: s
           <ul>
             {g.items.map((i) => (
               <li key={`${g.kind}:${i.uri}`}>
-                <Link href={href(`/doc/${uriSegments(i.uri).join('/')}`)} data-testid={testId} data-kind={g.kind} title={i.uri}>
+                <StudioLink href={`/doc/${uriSegments(i.uri).join('/')}`} data-testid={testId} data-kind={g.kind} title={i.uri}>
                   {i.title}
-                </Link>
+                </StudioLink>
               </li>
             ))}
           </ul>
@@ -57,15 +71,14 @@ export function EdgesRail({ graph, uri, href, navigate }: { graph: Graph; uri: s
   return (
     <div className="ks-edges" aria-label="Typed edges">
       <section className="ks-edges__graph">
-        <h3 className="ks-card__title">Local graph</h3>
-        <LocalGraphCard graph={graph} uri={uri} href={href} navigate={navigate} />
+        <LocalGraphCard graph={graph} uri={uri} />
       </section>
       <section>
-        <h3 className="ks-card__title">Backlinks</h3>
+        <h3 className="ks-section-label">Backlinks</h3>
         {list(inbound, 'in', 'backlink')}
       </section>
       <section>
-        <h3 className="ks-card__title">Outbound edges</h3>
+        <h3 className="ks-section-label">Outbound edges</h3>
         {list(outbound, 'out', 'outbound-edge')}
       </section>
     </div>

@@ -1,0 +1,38 @@
+.ks-health {
+  min-width: 0;
+}
+
+.ks-health__meta {
+  margin: 0 0 1rem;
+  color: var(--ds-muted);
+  font-size: 0.875rem;
+  max-width: 48rem;
+}
+
+.ks-health__guard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.ks-health__list {
+  display: none;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ks-health__table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+@media (max-width: 899px) {
+  .ks-health__table {
+    display: none;
+  }
+  .ks-health__list {
+    display: flex;
+  }
+}

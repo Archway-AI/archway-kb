@@ -14,7 +14,7 @@
 .ks-editor__fail { background: var(--ds-danger-soft); border-color: var(--ds-danger); margin-top: 10px; overflow-wrap: anywhere; }
 .ks-editor__diags { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow: auto; }
 .ks-editor__diag { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 6px 8px; border: 1px solid var(--ds-line); border-left-width: 3px; border-radius: var(--ds-radius-md); cursor: pointer; background: var(--ds-card); }
-.ks-editor__diag:hover, .ks-editor__diag:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -1px; }
+.ks-editor__diag:hover, .ks-editor__diag:focus-visible { outline: 2px solid var(--ds-focus, var(--ds-foreground)); outline-offset: -1px; }
 .ks-editor__diag[data-severity='error'] { border-left-color: var(--ds-danger); background: var(--ds-danger-soft); }
 .ks-editor__diag[data-severity='warning'] { border-left-color: var(--ds-warning); background: var(--ds-warning-soft); }
 .ks-editor__sev { font-size: 11px; text-transform: uppercase; font-weight: 700; }
@@ -22,7 +22,7 @@
 .ks-editor__msg { grid-column: 1 / -1; font-size: 13px; overflow-wrap: anywhere; }
 
 .ks-rename { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--ds-line); border-radius: var(--ds-radius-md); background: var(--ds-card); color: inherit; }
-.ks-rename::backdrop { background: rgb(0 0 0 / 0.4); }
+.ks-rename::backdrop { background: var(--ds-scrim, rgb(28 25 23 / 0.4)); }
 .ks-rename__body { padding: 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ks-rename__plan { margin-top: 12px; min-width: 0; }
 .ks-rename__group { border-top: 1px solid var(--ds-line); padding-top: 8px; margin-top: 8px; }
@@ -37,4 +37,42 @@
 
 @media (max-width: 900px) {
   .ks-editor__layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ks-newdoc__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.ks-newdoc__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.75rem;
+}
+
+.ks-newdoc__title {
+  grid-column: 1 / -1;
+}
+
+.ks-newdoc__uri {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  align-items: baseline;
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.ks-newdoc__uri .ks-mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ks-banner--ok {
+  background: var(--ds-success-soft);
+  border-color: transparent;
 }

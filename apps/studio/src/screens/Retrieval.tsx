@@ -1,17 +1,18 @@
 'use client'
 
-import Link from 'next/link'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import type { z } from 'zod'
 import { INTENTS, type DebugSearchHit, type DebugSearchResponse, type Intent } from '@archwayai/kb-contract'
 import { Chip, LifecycleChip } from '../components/Chips.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
-import { useAsync, useKb } from '../kb/context.tsx'
+import { UnderlineTabs } from '../components/UnderlineTabs.tsx'
+import { StudioLink, useAsync, useBases, useDocIndex, useKb } from '../kb/context.tsx'
+import { useUrlState } from '../kb/url-state.ts'
 import { DEFAULT_LENS_ID, LENS_PRESETS, lensPreset } from '../kb/lenses.ts'
 import { estimateTokens } from '../kb/markdown.ts'
 import { podOf, uriSegments } from '../kb/paths.ts'
 import { podLabels } from '../kb/pods.ts'
-import './debugger.css'
+import './retrieval.css'
 
 type Hit = z.infer<typeof DebugSearchHit>
 type Response = z.infer<typeof DebugSearchResponse>
@@ -55,23 +56,57 @@ function Stage({ stage, digits = 3 }: { stage: { rank: number; score: number } |
   )
 }
 
-export function DebuggerScreen() {
-  const { client, href } = useKb()
-  const [query, setQuery] = useState('release policy')
-  const [intent, setIntent] = useState<IntentValue>('both')
-  const [lensId, setLensId] = useState<string>(DEFAULT_LENS_ID)
-  const [tab, setTab] = useState<'scores' | 'context'>('scores')
-  const [budget, setBudget] = useState(4000)
-  const [submitted, setSubmitted] = useState<Submitted>({ query: 'release policy', intent: 'both', lensId: DEFAULT_LENS_ID })
+/** Example questions for an empty query: answers[] from active documents, else their titles. */
+export function exampleQuestions(rows: readonly { document: { answers: string[]; title: string; lifecycle: string } }[], max = 5): string[] {
+  const out: string[] = []
+  for (const r of rows) {
+    if (r.document.lifecycle !== 'active') continue
+    for (const a of r.document.answers) if (!out.includes(a) && out.length < max) out.push(a)
+    if (out.length >= max) return out
+  }
+  for (const r of rows) if (r.document.lifecycle === 'active' && !out.includes(r.document.title) && out.length < max) out.push(r.document.title)
+  return out
+}
 
-  const run = (next: Partial<Submitted>) => setSubmitted((s) => ({ ...s, ...next }))
+/** Why a focused document may be missing from the top hits, from what the index knows about it. */
+export function focusMissReason(doc: { lifecycle: string; valid_until: string | null; clearance: string } | undefined, now: number): string {
+  if (!doc) return 'It is outside your view, or the URI does not exist.'
+  if (doc.lifecycle === 'superseded' || doc.lifecycle === 'retired') return `It is ${doc.lifecycle}: lifecycle filtering drops it before ranking.`
+  if (doc.valid_until && Date.parse(doc.valid_until) < now) return 'Its validity window has ended, so it is filtered before ranking.'
+  if (doc.clearance !== 'general') return `It is ${doc.clearance}: a narrower lens may filter it before ranking.`
+  return 'It ranks below the top 20 for this query. Try words from its title or answers.'
+}
+
+type TabId = 'scores' | 'context'
+
+export function RetrievalScreen() {
+  const { client } = useKb()
+  const index = useDocIndex()
+  const [now] = useState(() => Date.now())
+  const [url, setUrl] = useUrlState({ q: '', intent: 'both', lens: DEFAULT_LENS_ID, focus: '' })
+  const submitted: Submitted = {
+    query: url.q.trim(),
+    intent: (INTENTS as readonly string[]).includes(url.intent) ? (url.intent as IntentValue) : 'both',
+    lensId: lensPreset(url.lens).id,
+  }
+  const [draft, setDraft] = useState<{ for: string; text: string }>({ for: submitted.query, text: submitted.query })
+  const query = draft.for === submitted.query ? draft.text : submitted.query
+  const setQuery = (text: string) => setDraft({ for: submitted.query, text })
+  const [tab, setTab] = useState<TabId>('scores')
+  const [budget, setBudget] = useState(4000)
+
+  const run = (next: Partial<Submitted>) => {
+    const merged = { ...submitted, ...next }
+    setUrl({ q: merged.query, intent: merged.intent, lens: merged.lensId })
+  }
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (query.trim()) run({ query: query.trim(), intent, lensId })
+    run({ query: query.trim() })
   }
 
   const key = JSON.stringify(submitted)
   const result = useAsync(async () => {
+    if (!submitted.query) return null
     const lens = lensPreset(submitted.lensId).lens
     const req = { query: submitted.query, intent: submitted.intent, limit: LIMIT }
     const [current, baseline] = await Promise.all([
@@ -80,10 +115,12 @@ export function DebuggerScreen() {
     ])
     return { current, baseline }
   }, key)
+  const examples = index.status === 'ready' ? exampleQuestions(index.data.rows) : []
+  const focusRow = url.focus && index.status === 'ready' ? index.data.byUri.get(url.focus) : undefined
 
   return (
     <div className="ks-page ks-debug">
-      <h1 className="ks-page__title">Retrieval Debugger</h1>
+      <h1 className="ks-page__title">Retrieval</h1>
       <p className="ks-page__dek">See why an agent gets the sections it gets: every stage score, the documents a principal cannot see, and the exact context pack it would receive.</p>
 
       <form className="ks-card ks-debug__controls" onSubmit={onSubmit} role="search">
@@ -91,18 +128,10 @@ export function DebuggerScreen() {
           <label className="ks-visually-hidden" htmlFor="ks-debug-query">
             Query
           </label>
-          <input id="ks-debug-query" className="ks-input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="debug-query" />
+          <input id="ks-debug-query" className="ks-input" type="search" value={query} placeholder="Ask what an agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="debug-query" />
           <div className="ks-segmented" role="group" aria-label="Intent">
             {INTENTS.map((i) => (
-              <button
-                key={i}
-                type="button"
-                aria-pressed={intent === i}
-                onClick={() => {
-                  setIntent(i)
-                  run({ intent: i, query: query.trim() || submitted.query })
-                }}
-              >
+              <button key={i} type="button" aria-pressed={submitted.intent === i} onClick={() => run({ intent: i, query: query.trim() || submitted.query })}>
                 {i}
               </button>
             ))}
@@ -112,19 +141,16 @@ export function DebuggerScreen() {
           </button>
         </div>
         <fieldset className="ks-lenses">
-          <legend className="ks-card__title">Principal lens</legend>
+          <legend className="ks-section-label">Principal lens</legend>
           <div className="ks-lenses__list">
             {LENS_PRESETS.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 className="ks-lens"
-                aria-pressed={lensId === p.id}
+                aria-pressed={submitted.lensId === p.id}
                 data-testid={`lens-${p.id}`}
-                onClick={() => {
-                  setLensId(p.id)
-                  run({ lensId: p.id, query: query.trim() || submitted.query, intent })
-                }}
+                onClick={() => run({ lensId: p.id, query: query.trim() || submitted.query })}
               >
                 <strong>{p.label}</strong>
                 <span className="ks-dim">{p.description}</span>
@@ -134,33 +160,81 @@ export function DebuggerScreen() {
         </fieldset>
       </form>
 
-      <div className="ks-segmented ks-debug__tabs" role="tablist" aria-label="Debugger view">
-        <button type="button" role="tab" aria-selected={tab === 'scores'} onClick={() => setTab('scores')}>
-          Stage scores
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'context'} onClick={() => setTab('context')} data-testid="tab-context">
-          Context pack preview
-        </button>
-      </div>
+      {url.focus ? (
+        <p className="ks-notice ks-debug__focus" data-testid="debug-focus">
+          Debugging <strong>{focusRow?.document.title ?? url.focus}</strong> <span className="ks-mono ks-dim">{url.focus}</span>{' '}
+          <button type="button" className="ks-linkbtn" onClick={() => setUrl({ focus: null })}>
+            Clear
+          </button>
+        </p>
+      ) : null}
 
-      {tab === 'scores' ? (
-        result.status === 'loading' ? (
-          <Loading label="Searching…" />
-        ) : result.status === 'error' ? (
-          <ErrorState error={result.error} onRetry={result.reload} />
-        ) : (
-          <Scores current={result.data.current} baseline={result.data.baseline} query={submitted.query} href={href} lensLabel={lensPreset(submitted.lensId).label} />
-        )
+      {!submitted.query ? (
+        <section className="ks-card ks-debug__empty" aria-label="Example questions" data-testid="debug-examples">
+          <h2 className="ks-section-label">Try a question</h2>
+          <p className="ks-dim">Run a query to see each stage score. A few questions documents here say they answer:</p>
+          <ul className="ks-debug__examples">
+            {examples.length === 0 ? <li className="ks-dim">—</li> : null}
+            {examples.map((q) => (
+              <li key={q}>
+                <button type="button" className="ks-linkbtn" onClick={() => run({ query: q })} data-testid="debug-example">
+                  {q}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : (
-        <ContextPack query={submitted.query} intent={submitted.intent} budget={budget} setBudget={setBudget} />
+        <>
+          <UnderlineTabs<TabId>
+            label="Retrieval view"
+            tabs={[
+              { id: 'scores', label: 'Stage scores' },
+              { id: 'context', label: 'Context pack preview', testId: 'tab-context' },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+          {tab === 'scores' ? (
+            result.status === 'loading' ? (
+              <Loading label="Searching…" />
+            ) : result.status === 'error' ? (
+              <ErrorState error={result.error} onRetry={result.reload} />
+            ) : result.data ? (
+              <Scores
+                current={result.data.current}
+                baseline={result.data.baseline}
+                query={submitted.query}
+                lensLabel={lensPreset(submitted.lensId).label}
+                focus={url.focus || null}
+                focusMiss={url.focus ? focusMissReason(focusRow?.document, now) : null}
+              />
+            ) : null
+          ) : (
+            <ContextPack query={submitted.query} intent={submitted.intent} budget={budget} setBudget={setBudget} />
+          )}
+        </>
       )}
     </div>
   )
 }
 
-function Scores({ current, baseline, query, href, lensLabel }: { current: Response; baseline: Response | null; query: string; href: (p: string) => string; lensLabel: string }) {
-  const { client } = useKb()
-  const bases = useAsync(() => client.listBases(), 'bases')
+export function Scores({
+  current,
+  baseline,
+  query,
+  lensLabel,
+  focus,
+  focusMiss,
+}: {
+  current: Response
+  baseline: Response | null
+  query: string
+  lensLabel: string
+  focus: string | null
+  focusMiss: string | null
+}) {
+  const bases = useBases()
   const labels = bases.status === 'ready' ? podLabels(bases.data.bases) : new Map<string, string>()
   const words = terms(query)
   const top = current.hits[0]
@@ -170,13 +244,15 @@ function Scores({ current, baseline, query, href, lensLabel }: { current: Respon
   const removed = baseline ? baseline.hits.filter((h) => !seen.has(h.chunk_id)) : []
   const perDoc = new Map<string, number>()
   for (const h of current.hits) perDoc.set(h.document_id, (perDoc.get(h.document_id) ?? 0) + 1)
-  const docLink = (h: Hit) => href(`/doc/${uriSegments(h.uri).join('/')}#${h.anchor}`)
+  const docLink = (h: Hit) => `/doc/${uriSegments(h.uri).join('/')}#${h.anchor}`
+  const focusHits = focus ? current.hits.filter((h) => h.uri === focus) : []
+  const focusRank = focusHits[0] ? current.hits.indexOf(focusHits[0]) + 1 : null
 
   return (
     <div className="ks-debug__results">
       <div className="ks-debug__summary">
         <section className="ks-card" aria-label="Lens and pipeline">
-          <h2 className="ks-card__title">Lens as served</h2>
+          <h2 className="ks-section-label">Lens as served</h2>
           <p className="ks-debug__lens" data-testid="served-lens">
             <strong>{lensLabel}</strong> <span className="ks-mono ks-dim">{current.lens.principal}</span>
           </p>
@@ -188,19 +264,17 @@ function Scores({ current, baseline, query, href, lensLabel }: { current: Respon
           </div>
           <p className="ks-dim ks-debug__pipeline">{PIPELINE}</p>
         </section>
-        <section className="ks-card" aria-label="Pods in results">
-          <h2 className="ks-card__title">Pods in results</h2>
+        <section className="ks-card" aria-label="Results">
+          <h2 className="ks-section-label">Results</h2>
           <p className="ks-debug__count">
-            <span data-metric>{current.hits.length}</span> <span className="ks-dim">hits</span>
+            <span data-metric>{current.hits.length}</span> <span className="ks-dim">hits across {podCounts.size} pod{podCounts.size === 1 ? '' : 's'}</span>
           </p>
           <div className="ks-chips" data-testid="hit-pods">
             {[...podCounts].map(([pod, n]) => (
               <Chip key={pod} label={labels.get(pod) ?? pod} value={n} tone="accent" title={pod} />
             ))}
           </div>
-        </section>
-        <section className="ks-card" aria-label="Exclusions">
-          <h2 className="ks-card__title">Filtered before ranking</h2>
+          <h3 className="ks-section-label ks-debug__sub">Filtered before ranking</h3>
           <ul className="ks-debug__filtered">
             {(Object.keys(FILTER_LABEL) as (keyof Response['filtered'])[]).map((k) => (
               <li key={k} data-testid={`filtered-${k}`} data-count={current.filtered[k]}>
@@ -213,12 +287,30 @@ function Scores({ current, baseline, query, href, lensLabel }: { current: Respon
         </section>
       </div>
 
+      {focus ? (
+        focusHits.length > 0 ? (
+          <section className="ks-card ks-winner ks-debug__focused" data-testid="focused-hit" aria-label="Focused document">
+            <h2 className="ks-section-label">Focused document</h2>
+            <p>
+              <strong>{focusHits[0]?.title}</strong> ranks <strong>#{focusRank}</strong> of {current.hits.length} for this query and lens.
+            </p>
+          </section>
+        ) : (
+          <section className="ks-card ks-debug__focused" data-testid="focused-miss" aria-label="Focused document">
+            <h2 className="ks-section-label">Focused document</h2>
+            <p>
+              <strong>Not in top {LIMIT} for this query.</strong> <span className="ks-muted">{focusMiss}</span>
+            </p>
+          </section>
+        )
+      ) : null}
+
       {top ? (
         <section className="ks-card ks-winner" data-testid="winning-section" aria-label="Winning section">
-          <h2 className="ks-card__title">Winning section</h2>
-          <Link href={docLink(top)} className="ks-winner__title">
+          <h2 className="ks-section-label">Winning section</h2>
+          <StudioLink href={docLink(top)} className="ks-winner__title">
             {top.title}
-          </Link>
+          </StudioLink>
           <p className="ks-dim ks-winner__crumb">{top.breadcrumb}</p>
           <p className="ks-winner__snippet">{highlight(top.snippet, words)}</p>
         </section>
@@ -228,7 +320,7 @@ function Scores({ current, baseline, query, href, lensLabel }: { current: Respon
 
       {removed.length > 0 ? (
         <section className="ks-card" aria-label="Removed by this lens">
-          <h2 className="ks-card__title">
+          <h2 className="ks-section-label">
             Hidden from {lensLabel} <span className="ks-dim">vs {lensPreset(DEFAULT_LENS_ID).label} · {removed.length}</span>
           </h2>
           <ul className="ks-removed">
@@ -271,10 +363,10 @@ function Scores({ current, baseline, query, href, lensLabel }: { current: Respon
             {current.hits.map((h, i) => {
               const n = perDoc.get(h.document_id) ?? 1
               return (
-                <tr key={h.chunk_id} data-testid="hit-row" data-pod={podOf(h.uri)} data-winner={i === 0 ? 'true' : undefined}>
+                <tr key={h.chunk_id} data-testid="hit-row" data-pod={podOf(h.uri)} data-winner={i === 0 ? 'true' : undefined} data-focused={focus && h.uri === focus ? 'true' : undefined}>
                   <td className="ks-num">{i + 1}</td>
                   <td className="ks-hits__section">
-                    <Link href={docLink(h)}>{h.title}</Link>
+                    <StudioLink href={docLink(h)}>{h.title}</StudioLink>
                     <span className="ks-dim">{h.breadcrumb}</span>
                   </td>
                   <td>
@@ -315,7 +407,7 @@ function ContextPack({ query, intent, budget, setBudget }: { query: string; inte
     <section className="ks-card ks-pack" aria-label="Context pack preview">
       <div className="ks-pack__head">
         <div>
-          <h2 className="ks-card__title">archway-kb hydrate · context pack</h2>
+          <h2 className="ks-section-label">archway-kb hydrate · context pack</h2>
           <p className="ks-dim">
             What <span className="ks-mono">kb_context</span> returns for “{query}” as your session sees it.
           </p>

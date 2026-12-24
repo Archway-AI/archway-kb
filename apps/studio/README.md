@@ -1,16 +1,25 @@
 # Archway Knowledge Studio (`@archwayai/kb-studio`)
 
-Browser workspace over the `archway.kb.v1` HTTP contract (`packages/kb-contract/schema/openapi-kb-v1.json`). It replaces Obsidian for reading, retrieval debugging, hygiene queues and safe edits. Built on `@archwayai/ui` 0.3.0 (Warm Stone tokens) and `@archwayai/docs-ui` 1.3.0.
+Browser workspace over the `archway.kb.v1` HTTP contract (`packages/kb-contract/schema/openapi-kb-v1.json`). It replaces Obsidian for reading, retrieval debugging, hygiene queues and safe edits. Built on `@archwayai/ui` 0.13.2 (Warm Stone light, Obsidian dark) and `@archwayai/docs-ui` 1.3.0.
 
 | Route | Screen |
 | --- | --- |
-| `/`, `/doc/<pod>/<lane>/<path>` | Reader: typed frontmatter chips, supersession banner, typed backlinks and outbound edges, and a 1-hop local graph |
+| `/` | Home: pod grid, attention strip, health tiles, recent changes (bursts collapsed) and browse by type |
+| `/library` | Library: every document with lifecycle tabs and pod, lane, type and sort filters; a tree in the rail |
+| `/doc/<pod>/<lane>/<path>` | Document: properties, supersession banner, one rail with contents, typed backlinks, outbound edges and a 1-hop local graph |
+| `/new` | New document: pick pod, lane, type and folder, see the `pod://` URI, and file it as a proposal with no target |
 | `/graph`, `/graph?focus=<uri>` | Graph: the whole-vault link graph on a Canvas force layout, clustered and colored by pod, with pod, lane, edge-kind and orphan filters, search, and an inspector |
-| `/proposals` | Proposals: status tabs, a line diff of each proposal against the current source, and Accept or Decline with one of the five decline codes |
-| `/pods` | Pods: mounted pods with kind, origin and counts; for operators, re-index, attach and detach, plus copy-ready MCP snippets for Claude Code, Codex and Cursor |
-| `/debug` | Retrieval and Principal Lens Debugger: BM25, dense, RRF and rerank (unused by default: no reranker ships) per hit, exclusions, `hydrate` context pack |
-| `/bases` | Governance Bases: six saved hygiene queues on `DsDataTable` |
+| `/proposals` | Proposals: status tabs, a line diff of each proposal against the current source, Accept or Decline with one of the five decline codes, and Load more |
+| `/health` | Health: saved hygiene queues plus orphans on `DsDataTable` (`/bases` redirects here) |
+| `/retrieval` | Retrieval: BM25, dense, RRF and rerank (unused by default: no reranker ships) per hit, exclusions, a pinned focus document and the `hydrate` context pack (`/debug` redirects here) |
+| `/pods` | Pods & settings: mounted pods with kind, origin and counts; for operators, re-index, attach and detach, plus copy-ready MCP snippets for Claude Code, Codex and Cursor |
 | `/edit/<pod>/<lane>/<path>` | Safe Editor (CodeMirror 6, live schema lint) and Atomic Rename dry run |
+
+Press `⌘K` (or `/`) anywhere to search documents, sections and actions. `?` lists the other shortcuts. Studio follows the system theme until you pick light or dark; the choice is stored as `ks:theme`. A live event stream (`GET /v1/kb/events`) refreshes proposals and the index when anyone changes them.
+
+### Surface rule
+
+The page is `data-ds-surface="app"`: Instrument Sans 600 titles and tabular figures. Only two reading containers are `data-ds-surface="docs"` and may set Instrument Serif: the Home intro and hub section titles, and the document title. Document body headings stay Instrument Sans 600, and the property list inside a document is `app` again. Geist Mono is for code, `pod://` URIs, ids, hashes, edge verbs and diffs. Keep new screens on `app`.
 
 ## Run
 
@@ -48,4 +57,4 @@ Three routes Studio needs were drafted here first and are now in the contract. T
 
 ## Embedding in a host app (optional)
 
-`import { KnowledgeStudioWorkspace } from '@archwayai/kb-studio'` renders any screen without chrome or auth, for a host application that supplies its own shell and sign-in. `console-app.manifest.json` describes Studio to an optional hosted console (`archway.console-app.v1`, tier 1, `storeScope: "optional"`). That console is outside this repository, and standalone Studio does not need it.
+`import { KnowledgeStudioWorkspace } from '@archwayai/kb-studio'` renders any screen without a rail or auth, for a host application that supplies its own shell and sign-in. Pass `view` (or `parseStudioPath(pathname, search)`), `search`, `navigate` for the host router, `chrome: 'none' | 'header'`, a host-controlled `mode` (`light` or `dark`; Studio then never stores or applies a theme) and `onAgentContext` to render the agent surface yourself (`KnowledgeAgentPanel` is exported for hosts that do not). `knowledgeNav({ openProposals, docCount })` returns the navigation groups for the host's own rail, and `studioPath(view)` builds links. `console-app.manifest.json` describes Studio to an optional hosted console (`archway.console-app.v1`, tier 1, `storeScope: "optional"`). That console is outside this repository, and standalone Studio does not need it.

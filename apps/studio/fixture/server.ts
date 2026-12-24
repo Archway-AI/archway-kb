@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { pathToFileURL } from 'node:url'
 import {
+  chunkSections,
   DebugSearchRequest,
   KB_CONTRACT_VERSION,
   KbContextInput,
@@ -145,13 +146,39 @@ function seedProposals(fx: Fixture): Proposal[] {
   ]
 }
 
+export type FixtureEvent = 'proposal' | 'reindexed'
+
 export interface FixtureOptions {
   /** The session may decide proposals and manage pods. Off, those routes answer 403. */
   operator?: boolean
+  /** Called with the named event GET /v1/kb/events would send, as kb-server does. */
+  onEvent?: (name: FixtureEvent) => void
 }
 
-export function createFixtureHandler(fx: Fixture = generateFixture(), { operator = true }: FixtureOptions = {}): Handler {
-  const index = buildIndex(fx)
+/** Proposals per page of GET /v1/kb/proposals; the cursor is the offset of the next page. */
+export const PROPOSAL_PAGE_SIZE = 50
+
+/** A proposed file split into frontmatter and body, the way the engine reads it. */
+function splitSource(markdown: string): { body: string } {
+  const m = /^---\n[\s\S]*?\n---\n?/.exec(markdown)
+  return { body: (m ? markdown.slice(m[0].length) : markdown).replace(/^\n+/, '').replace(/\n+$/, '') }
+}
+
+export function createFixtureHandler(fx: Fixture = generateFixture(), { operator = true, onEvent = () => {} }: FixtureOptions = {}): Handler {
+  let index = buildIndex(fx)
+  let rewrites = 0
+  /** Accepting a targeted proposal writes it, re-chunks the document and re-indexes, like the engine. */
+  const apply = (p: Proposal) => {
+    const doc = p.target_document_id ? fx.byId.get(p.target_document_id) : undefined
+    if (!doc) return
+    const { body } = splitSource(p.proposed_markdown)
+    doc.body = body
+    doc.source = p.proposed_markdown.endsWith('\n') ? p.proposed_markdown : `${p.proposed_markdown}\n`
+    doc.chunks = chunkSections(body).map((c, i) => ({ ...c, chunk_id: uuidv7(0x00c, rewrites * 64 + i), document_id: doc.meta.id }))
+    rewrites++
+    doc.index = { ...doc.index, size_bytes: new TextEncoder().encode(doc.source).length, updated_at: now() }
+    index = buildIndex(fx)
+  }
   const proposals: Proposal[] = seedProposals(fx)
   const pods: KbPodRow[] = [
     ...fx.bases.map((b) => ({
@@ -262,6 +289,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
           path,
           subdir,
         })
+        onEvent('reindexed')
         return ok({ slug, pods: podRows(), index: indexSummary(false) }, 201)
       },
     ],
@@ -276,6 +304,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
         const open = proposals.filter((p) => pinsPod(p, slug)).length
         if (open > 0) throw new HttpError(409, 'conflict', `${open} open proposal${open === 1 ? ' targets' : 's target'} ${slug}; decide ${open === 1 ? 'it' : 'them'} before detaching.`)
         pods.splice(at, 1)
+        onEvent('reindexed')
         return ok({ slug, pods: podRows(), index: indexSummary(false) })
       },
     ],
@@ -285,6 +314,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
       (_m, r) => {
         requireOperator('re-index')
         const { full } = parse(z.strictObject({ full: z.boolean().optional() }), r.body ?? {})
+        onEvent('reindexed')
         return ok(indexSummary(full ?? false))
       },
     ],
@@ -419,7 +449,12 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
       /^\/v1\/kb\/proposals$/,
       (_m, r) => {
         const status = r.query.get('status')
-        return ok({ proposals: proposals.filter((p) => !status || p.status === status), next_cursor: null })
+        const cursor = r.query.get('cursor')
+        const start = cursor === null ? 0 : Number(cursor)
+        if (!Number.isInteger(start) || start < 0) throw new HttpError(400, 'invalid_request', 'cursor is not one this server issued.')
+        const all = proposals.filter((p) => !status || p.status === status)
+        const end = start + PROPOSAL_PAGE_SIZE
+        return ok({ proposals: all.slice(start, end), next_cursor: end < all.length ? String(end) : null })
       },
     ],
     [
@@ -444,6 +479,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
           decided_at: null,
           created_at: now(),
         })
+        onEvent('proposal')
         return ok({ proposal_id: id, status: 'open', decline_code: null }, 201)
       },
     ],
@@ -465,6 +501,11 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
           decided_by: SESSION.principal,
           decided_at: now(),
         })
+        onEvent('proposal')
+        if (decision.decision === 'accept' && target) {
+          apply(p)
+          onEvent('reindexed')
+        }
         return { status: 200, body: { ...p } }
       },
     ],
@@ -503,9 +544,25 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 export function startFixtureServer(port = Number(process.env.KB_FIXTURE_PORT ?? 4111), host = '127.0.0.1') {
   const fx = generateFixture()
   const handleCount = fx.docs.length
-  const handle = createFixtureHandler(fx)
+  // GET /v1/kb/events: named SSE events with an empty JSON payload, the same stream kb-server sends.
+  const streams = new Set<ServerResponse>()
+  const send = (name: FixtureEvent) => {
+    for (const s of streams) s.write(`event: ${name}\ndata: {}\n\n`)
+  }
+  const handle = createFixtureHandler(fx, { onEvent: send })
+  const heartbeat = setInterval(() => {
+    for (const s of streams) s.write(': keep-alive\n\n')
+  }, 15_000)
+  heartbeat.unref()
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://fixture.local')
+    if (req.method === 'GET' && url.pathname === '/v1/kb/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'access-control-allow-origin': '*' })
+      res.write(': connected\n\n')
+      streams.add(res)
+      req.on('close', () => streams.delete(res))
+      return
+    }
     let out: ReturnType<Handler>
     try {
       out = handle({ method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, body: await readBody(req) })

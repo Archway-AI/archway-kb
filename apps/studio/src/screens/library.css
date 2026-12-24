@@ -1,0 +1,33 @@
+.ks-library {
+  min-width: 0;
+}
+
+.ks-library__list {
+  display: none;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ks-library__table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+@media (max-width: 899px) {
+  .ks-library__table {
+    display: none;
+  }
+  .ks-library__list {
+    display: flex;
+  }
+  .ks-filterbar .ks-field {
+    flex: 1 1 9rem;
+  }
+  .ks-filterbar .ks-select {
+    width: 100%;
+  }
+  .ks-filterbar__count {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
