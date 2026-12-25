@@ -2,13 +2,14 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { POD_KINDS, type PodKind } from '@archwayai/kb-contract'
-import { Chip } from '../components/Chips.tsx'
+import { Chip, ReadOnlyChip } from '../components/Chips.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
-import { KbHttpError, type KbClient } from '../kb/client.ts'
-import { useKb, useKbActions, usePods } from '../kb/context.tsx'
+import { ATTACH_INDEX_FAILED, KbHttpError, type KbClient } from '../kb/client.ts'
+import { StudioLink, useKb, useKbActions, useLiveStatus, usePods } from '../kb/context.tsx'
 import { copyText } from '../kb/clipboard.ts'
 import type { KbConnectResponse, KbIndexSummary, KbPodAttachRequest, KbPodRow, KbPodsResponse } from '../kb/gaps.ts'
 import { podLabel } from '../kb/pods.ts'
+import { relativeTime } from '../kb/time.ts'
 import './pods.css'
 
 export interface AttachForm {
@@ -38,23 +39,66 @@ export function buildAttachPayload(form: AttachForm): { ok: true; body: KbPodAtt
   return { ok: true, body }
 }
 
+/** P2-3: the pod is in archway-kb.toml and mounted, but its first index failed. */
+export const attachIndexFailedText = (reason: string) => `Attached, but the first index failed: ${reason}. The pod is mounted. Re-index or Detach.`
+
 /** The server's own words for a refusal, so fail-closed messages reach the operator unchanged. */
 export function podActionError(e: unknown): string {
   if (e instanceof KbHttpError) {
     if (e.status === 403) return `Only an operator can manage pods. ${e.message}`
+    if (e.code === ATTACH_INDEX_FAILED) return attachIndexFailedText(e.message.replace(/\.+$/, ''))
     return e.message
   }
   return e instanceof Error ? e.message : String(e)
 }
 
-export type ActionResult<T> = { ok: true; value: T } | { ok: false; message: string }
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; message: string; code?: string }
 
 export async function runPodAction<T>(action: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await action() }
   } catch (e) {
-    return { ok: false, message: podActionError(e) }
+    return { ok: false, message: podActionError(e), ...(e instanceof KbHttpError ? { code: e.code } : {}) }
   }
+}
+
+/**
+ * P2-1: before attaching, warn an operator whose principal names its pods that a pod outside that
+ * list mounts but stays out of their own view. Null for a `*` principal or a listed slug.
+ */
+export function principalPodHint(principalPods: readonly string[] | null | undefined, slug: string): string | null {
+  if (!principalPods) return null
+  const s = slug.trim()
+  if (!s) return `Note: your principal lists its pods (${principalPods.join(', ') || 'none'}). The slug comes from the pod's manifest; the pod won't appear in your view unless that slug is listed.`
+  if (principalPods.includes(s)) return null
+  return `Note: this pod will be mounted, but won't appear in your view until ${s} is added to your principal's pods list.`
+}
+
+/**
+ * A `*` principal never sees a personal pod unless its slug is named, so attaching one
+ * would silently leave it out of view. Null for any other kind or a principal that lists pods
+ * (`principalPodHint` covers those).
+ */
+export function personalPodHint(principalPods: readonly string[] | null | undefined, kind: string | null | undefined): string | null {
+  if (principalPods || kind !== 'personal') return null
+  return "Note: your principal's pods are `*`, which covers every primary and shared pod but excludes personal pods. This pod won't appear in your view unless its slug is listed explicitly in your principal's pods."
+}
+
+export interface PodGroup {
+  /** Null when every pod shares one group, so no header is drawn. */
+  label: string | null
+  pods: KbPodRow[]
+}
+
+/** Pods by `group`, groups alphabetical, ungrouped pods under General. */
+export function groupPods(pods: readonly KbPodRow[]): PodGroup[] {
+  const by = new Map<string, KbPodRow[]>()
+  for (const p of pods) {
+    const g = p.group?.trim() || 'General'
+    by.set(g, [...(by.get(g) ?? []), p])
+  }
+  const groups = [...by].sort(([a], [b]) => a.localeCompare(b)).map(([label, rows]) => ({ label, pods: rows }))
+  return groups.length === 1 ? [{ label: null, pods: groups[0]?.pods ?? [] }] : groups
 }
 
 export const CONNECT_TABS = [
@@ -110,8 +154,15 @@ export function PodCard({ pod, canManage, onDetach }: { pod: KbPodRow; canManage
   }
   return (
     <article className="ks-card ks-pods__card" data-testid="pod" data-slug={pod.slug} data-external={pod.external}>
+      <p className="ks-eyebrow ks-eyebrow--quiet ks-pods__kind" data-testid="pod-kind" data-kind={pod.kind}>
+        {pod.kind}
+      </p>
       <header className="ks-pods__card-head">
-        <h3 className="ks-pods__title">{podLabel(pod)}</h3>
+        <h3 className="ks-pods__title">
+          <StudioLink href={`/library?pod=${encodeURIComponent(pod.slug)}`} data-testid="pod-title">
+            {podLabel(pod)}
+          </StudioLink>
+        </h3>
         <span className="ks-pods__count" data-metric>
           {pod.document_count.toLocaleString()}
           <span className="ks-pods__unit"> docs</span>
@@ -119,9 +170,8 @@ export function PodCard({ pod, canManage, onDetach }: { pod: KbPodRow; canManage
       </header>
       <p className="ks-mono ks-dim ks-pods__slug">{pod.slug}</p>
       <div className="ks-chips">
-        <Chip label="kind" value={pod.kind} tone={pod.kind === 'primary' ? 'accent' : pod.kind === 'personal' ? 'warning' : 'neutral'} />
-        <Chip value={pod.external ? 'external' : 'local'} tone={pod.external ? 'info' : 'neutral'} />
-        {pod.read_only ? <Chip value="read-only" tone="warning" /> : null}
+        <Chip value={pod.external ? 'external' : 'local'} />
+        {pod.read_only ? <ReadOnlyChip /> : null}
       </div>
       {pod.description ? <p className="ks-pods__description">{pod.description}</p> : null}
       {pod.path ? (
@@ -192,7 +242,7 @@ export function ConnectSnippets({ data }: { data: KbConnectResponse }) {
   )
 }
 
-function Snippet({ title, text, testId }: { title: string; text: string; testId: string }) {
+export function Snippet({ title, text, testId }: { title: string; text: string; testId: string }) {
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle')
   const copy = async () => setCopied((await copyText(text)) ? 'ok' : 'failed')
   return (
@@ -230,24 +280,35 @@ function Pods({ data }: { data: KbPodsResponse }) {
     return out.ok ? null : out.message
   }
   const totals = data.pods.reduce((n, p) => n + p.document_count, 0)
+  const groups = groupPods(data.pods)
   return (
     <div className="ks-page ks-pods">
-      <h1 className="ks-page__title">Pods &amp; settings</h1>
+      <div className="ks-pods__top">
+        <h1 className="ks-page__title">Pods &amp; settings</h1>
+        <StudioLink href="/pods/setup" className="ks-linkbtn" data-testid="day0-link">
+          Day-0 setup guide →
+        </StudioLink>
+      </div>
       <p className="ks-page__dek">
         {data.is_hub ? 'This vault is a hub.' : 'This vault is a single pod.'} {data.pods.length.toLocaleString()} mounted pods hold {totals.toLocaleString()} documents.
         {data.can_manage ? '' : ' Only an operator can attach, detach or re-index.'}
       </p>
 
-      <section className="ks-pods__grid" aria-label="Mounted pods">
-        {data.pods.map((p) => (
-          <PodCard key={p.slug} pod={p} canManage={data.can_manage} onDetach={data.can_manage ? detach : undefined} />
-        ))}
-      </section>
+      {groups.map((g) => (
+        <section key={g.label ?? 'all'} className="ks-pods__group" aria-label={g.label ? `${g.label} pods` : 'Mounted pods'} data-testid="pod-group" data-group={g.label ?? ''}>
+          {g.label ? <h2 className="ks-section-label ks-pods__group-label">{g.label}</h2> : null}
+          <div className="ks-pods__grid">
+            {g.pods.map((p) => (
+              <PodCard key={p.slug} pod={p} canManage={data.can_manage} onDetach={data.can_manage ? detach : undefined} />
+            ))}
+          </div>
+        </section>
+      ))}
 
       {data.can_manage ? (
         <div className="ks-pods__ops">
           <ReindexCard />
-          <AttachCard />
+          <AttachCard principalPods={data.principal_pods} />
         </div>
       ) : null}
 
@@ -256,8 +317,10 @@ function Pods({ data }: { data: KbPodsResponse }) {
   )
 }
 
-function ReindexCard() {
+export function ReindexCard() {
   const actions = useKbActions()
+  const { lastIndexedAt } = useLiveStatus()
+  const [now] = useState(() => Date.now())
   const [busy, setBusy] = useState<'incremental' | 'full' | null>(null)
   const [result, setResult] = useState<ActionResult<KbIndexSummary> | null>(null)
   const run = async (full: boolean) => {
@@ -269,6 +332,9 @@ function ReindexCard() {
   return (
     <section className="ks-card ks-pods__panel" aria-label="Re-index">
       <h2 className="ks-section-label">Re-index</h2>
+      <p className="ks-muted" data-testid="last-indexed">
+        Last indexed: {lastIndexedAt !== null ? relativeTime(lastIndexedAt, Math.max(now, lastIndexedAt)) : '—'}
+      </p>
       <p className="ks-dim">Incremental diffs each pod against the commit it last indexed. Full rebuild rescans every file.</p>
       <div className="ks-pods__row">
         <button type="button" className="ks-btn ks-btn--primary" disabled={busy !== null} onClick={() => run(false)} data-testid="reindex-incremental">
@@ -288,11 +354,13 @@ function ReindexCard() {
   )
 }
 
-function AttachCard() {
+export function AttachCard({ principalPods, helper, onAttached }: { principalPods?: readonly string[] | null; helper?: string; onAttached?: () => void }) {
   const actions = useKbActions()
   const [form, setForm] = useState<AttachForm>(EMPTY_ATTACH_FORM)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<{ tone: 'danger' | 'success'; text: string } | null>(null)
+  const [message, setMessage] = useState<{ tone: 'danger' | 'success' | 'warning'; text: string; testId?: string } | null>(null)
+  const [attachedKind, setAttachedKind] = useState<string | null>(null)
+  const hint = principalPodHint(principalPods, form.slug) ?? personalPodHint(principalPods, form.kind || attachedKind)
   const [summary, setSummary] = useState<KbIndexSummary | null>(null)
   const set = <K extends keyof AttachForm>(key: K, value: AttachForm[K]) => setForm((f) => ({ ...f, [key]: value }))
 
@@ -308,12 +376,15 @@ function AttachCard() {
     setBusy(false)
     if (!out.ok) {
       setSummary(null)
-      setMessage({ tone: 'danger', text: out.message })
+      setAttachedKind(null)
+      setMessage(out.code === ATTACH_INDEX_FAILED ? { tone: 'warning', text: out.message, testId: 'attach-index-failed' } : { tone: 'danger', text: out.message })
       return
     }
+    setAttachedKind(out.value.pods.find((p) => p.slug === out.value.slug)?.kind ?? null)
     setMessage({ tone: 'success', text: `Attached ${out.value.slug}.` })
     setSummary(out.value.index)
     setForm(EMPTY_ATTACH_FORM)
+    onAttached?.()
   }
 
   const field = (key: 'path' | 'slug' | 'subdir' | 'title' | 'description' | 'group', label: string, placeholder: string, mono = false) => (
@@ -326,6 +397,7 @@ function AttachCard() {
   return (
     <section className="ks-card ks-pods__panel" aria-label="Attach a pod">
       <h2 className="ks-section-label">Attach a pod</h2>
+      {helper ? <p className="ks-muted">{helper}</p> : null}
       <form className="ks-pods__form" onSubmit={submit} noValidate>
         {field('path', 'Path', '/srv/pods/globex-site', true)}
         {field('subdir', 'Subdir (optional)', 'kb', true)}
@@ -348,6 +420,11 @@ function AttachCard() {
           <input type="checkbox" checked={form.read_only} onChange={(e) => set('read_only', e.target.checked)} data-testid="attach-read-only" />
           <span>Read-only: refuse proposals and renames that would write here</span>
         </label>
+        {hint ? (
+          <p className="ks-notice" role="note" data-testid="attach-principal-hint">
+            {hint}
+          </p>
+        ) : null}
         <div className="ks-pods__row">
           <button type="submit" className="ks-btn ks-btn--primary" disabled={busy} data-testid="attach-submit">
             {busy ? 'Attaching…' : 'Attach'}
@@ -355,7 +432,7 @@ function AttachCard() {
         </div>
       </form>
       {message ? (
-        <p className="ks-notice" data-tone={message.tone} role={message.tone === 'danger' ? 'alert' : 'status'} data-testid="attach-message">
+        <p className="ks-notice" data-tone={message.tone} role={message.tone === 'success' ? 'status' : 'alert'} data-testid={message.testId ?? 'attach-message'}>
           {message.text}
         </p>
       ) : null}

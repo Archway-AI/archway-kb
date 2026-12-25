@@ -7,7 +7,8 @@ import { FrontmatterDrawer } from '../components/FrontmatterDrawer.tsx'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../components/MarkdownEditor.tsx'
 import { UnderlineTabs } from '../components/UnderlineTabs.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
-import { StudioLink, useBases, useDocIndex, useKbActions, usePodScope, usePods, type DocIndex } from '../kb/context.tsx'
+import { StudioLink, useBases, useDocIndex, useKbActions, usePodScope, usePods, useStudioLocation, type DocIndex } from '../kb/context.tsx'
+import { newDocPrefill } from '../kb/telemetry.ts'
 import { lintMarkdown, type LintDiagnostic } from '../kb/lint.ts'
 import { podOf } from '../kb/paths.ts'
 import { podKindsOf, podLabel, type Base } from '../kb/pods.ts'
@@ -48,7 +49,7 @@ export function newDocUri({ pod, lane, folder, title }: NewDocInput): string | n
 }
 
 /** archway.kb.v1 frontmatter for a draft, then starter headings for its type (see `templates.ts`). */
-export function seedNewDocument(input: { title: string; type: string; lane: 'law' | 'evidence'; authority: string; validFrom: string }): string {
+export function seedNewDocument(input: { title: string; type: string; lane: 'law' | 'evidence'; authority: string; validFrom: string; answers?: readonly string[] }): string {
   return renderTemplate(input)
 }
 
@@ -95,7 +96,10 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
   const [type, setType] = useState('')
   const [customType, setCustomType] = useState('')
   const [folder, setFolder] = useState('')
-  const [title, setTitle] = useState('')
+  const { search } = useStudioLocation()
+  // `?title=` and `?answer=` arrive from Retrieval's "New document from this question".
+  const [prefill] = useState(() => newDocPrefill(search))
+  const [title, setTitle] = useState(prefill.title)
   const [rationale, setRationale] = useState('')
   const effectiveType = (type === '__custom' ? customType.trim() : type) || types[0] || 'note'
   const authority = mostCommon(inPod.map((r) => r.document.authority)) ?? 'editors'
@@ -103,7 +107,7 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
   const taken = uri ? index.knownUris.has(uri) : false
   const [validFrom] = useState(() => new Date().toISOString().slice(0, 10) + 'T00:00:00Z')
 
-  const seed = seedNewDocument({ title: title.trim(), type: effectiveType, lane, authority, validFrom })
+  const seed = seedNewDocument({ title: title.trim(), type: effectiveType, lane, authority, validFrom, answers: prefill.answers })
   const [text, setText] = useState(seed)
   const [edited, setEdited] = useState(false)
   const [editorKey, setEditorKey] = useState(0)

@@ -11,6 +11,7 @@ import {
   KbProposeUpdateInput,
   KbProposeUpdateOutput,
   KbReadOutput,
+  KbRetrievalTelemetry,
   KbSearchInput,
   KbSearchOutput,
   ProposalDecision,
@@ -44,6 +45,9 @@ export class KbHttpError extends Error {
 }
 
 type Fetch = typeof fetch
+
+/** `POST /v1/kb/pods/attach` mounted the pod, but its first index failed. */
+export const ATTACH_INDEX_FAILED = 'attach_index_failed'
 
 /** Error code for a 404 on a draft route from gaps.ts: the server predates it. */
 export const GAP_ROUTE_MISSING = 'gap_route_missing'
@@ -85,7 +89,9 @@ export function createKbClient(baseUrl = '', fetchImpl: Fetch = (...args) => fet
       call(KbSearchOutput, '/v1/kb/search', { ...post(KbSearchInput.parse(input)), ...(opts.signal ? { signal: opts.signal } : {}) }),
     debugSearch: async (input: z.input<typeof DebugSearchRequest>) =>
       call(DebugSearchResponse, '/v1/kb/debug/search', post(DebugSearchRequest.parse(input))),
-    readDocument: (id: string) => call(KbReadOutput, `/v1/kb/docs/${encodeURIComponent(id)}`),
+    /** `as_of` is passed through; the server reads current content and does not filter by validity here. */
+    readDocument: (id: string, opts: { as_of?: string } = {}) =>
+      call(KbReadOutput, `/v1/kb/docs/${encodeURIComponent(id)}${opts.as_of ? `?as_of=${encodeURIComponent(opts.as_of)}` : ''}`),
     listBases: () => call(KbBasesResponse, '/v1/kb/bases'),
     documentGraph: (id: string, depth = 1) =>
       call(KbGraphResponse, `/v1/kb/graph/${encodeURIComponent(id)}?depth=${depth}`),
@@ -125,6 +131,13 @@ export function createKbClient(baseUrl = '', fetchImpl: Fetch = (...args) => fet
     triggerIndex: async (full?: boolean) =>
       gap('POST /v1/kb/index', call(KbIndexResponse, '/v1/kb/index', post(KbIndexRequest.parse(full === undefined ? {} : { full })))),
     connectSnippets: () => gap('GET /v1/kb/connect', call(KbConnectResponse, '/v1/kb/connect')),
+    /** Operator only (403 otherwise). A 404 means the server predates telemetry. */
+    retrievalTelemetry: (query: { since?: string; pod?: string | null; principal?: string; tool?: string } = {}) => {
+      const params = new URLSearchParams()
+      for (const [k, v] of Object.entries(query)) if (v) params.set(k, v)
+      const qs = params.toString()
+      return gap('GET /v1/kb/telemetry/retrieval', call(KbRetrievalTelemetry, `/v1/kb/telemetry/retrieval${qs ? `?${qs}` : ''}`))
+    },
   }
 }
 

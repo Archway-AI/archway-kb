@@ -90,3 +90,11 @@ archway-kb pod attach ../northstar-kb --as northstar-cdp --group Clients
 **Personal pod.** `archway-kb pod new journal ~/kb/journal --personal --owner sam --attach` writes a pod with `scope: personal:sam`, `clearance: restricted`, owner-only `0700`/`0600` permissions on Unix, and mounts it in the hub as `personal`. It is never part of `*`; only a principal that lists `journal` by name (with `personal:sam` in `scopes` and `clearance = "restricted"`) can read it.
 
 **Clean client handoff.** Transferring a client's knowledge is one repository (plus an optional index export). Agency hours and personal notes never lived in it, so nothing needs scrubbing.
+
+## 5. Operator retrieval telemetry
+
+`GET /v1/kb/telemetry/retrieval` (Studio's Retrieval → Telemetry and Event Replay) is for operators only (`can_decide = true`). It reads the org's `kb_retrieval_events` and `kb_hydrations`, so its scope differs from a normal lens read:
+
+- **Query text is org-wide.** `zero_hit_queries`, `top_queries` and `recent_events[].query` for `kb_search`, `kb_context` and `debug_search` aggregate free-text queries from **every principal in the org**, including principals whose lens covers pods the operator cannot see. Treat search text as operator-visible. Grant `can_decide` only to people who may read every principal's questions.
+- **Document identity is lens-filtered.** Every recorded chunk resolves through the operator's own lens (pods, clearance, scopes). A document outside that lens never appears in `hot_docs`, `deadwood` or `recent_events[].sections`. Its URI, title, breadcrumb and chunk text are all withheld. `hit_count` still reports how many chunks the call returned.
+- **`kb_read` targets are redacted out of lens.** A `kb_read` event's query is the document reference itself (`pod://…` URI or document id). It is returned only when at least one chunk that read returned is visible to the operator. Otherwise it is `""`, and Studio shows `—`. A `pods = ["*"]` operator therefore never sees `pod://personal-…` reads unless their principal names that personal pod.

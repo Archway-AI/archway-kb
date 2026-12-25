@@ -93,6 +93,45 @@ function openApi(): Json {
         },
       },
       '/v1/kb/bases': { get: { operationId: 'listBases', responses: ok('KbBasesResponse') } },
+      '/v1/kb/graph': {
+        get: {
+          operationId: 'vaultGraph',
+          description:
+            'Every document in the caller view, highest degree first, with only the edges between returned documents.',
+          parameters: [
+            { name: 'pod', in: 'query', required: false, schema: ref('PodSlug') },
+            { name: 'lane', in: 'query', required: false, schema: ref('Lane') },
+            { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 5000, default: 2000 } },
+            {
+              name: 'include_unresolved',
+              in: 'query',
+              required: false,
+              description: 'Add links from returned documents whose target the caller cannot see.',
+              schema: { type: 'string', enum: ['0', '1', 'true', 'false'] },
+            },
+          ],
+          responses: ok('KbVaultGraphResponse'),
+        },
+      },
+      '/v1/kb/telemetry/retrieval': {
+        get: {
+          operationId: 'retrievalTelemetry',
+          description:
+            'Needs the can_decide capability. Aggregates the retrieval log since `since` (default 30 days). Chunks resolve through the caller lens; `pod` narrows hot_docs, deadwood and recent_events.',
+          parameters: [
+            { name: 'since', in: 'query', required: false, schema: { type: 'string', format: 'date-time' } },
+            { name: 'pod', in: 'query', required: false, schema: ref('PodSlug') },
+            { name: 'principal', in: 'query', required: false, schema: { type: 'string', maxLength: 200 } },
+            {
+              name: 'tool',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['kb_search', 'kb_read', 'kb_context', 'debug_search'] },
+            },
+          ],
+          responses: ok('KbRetrievalTelemetry'),
+        },
+      },
       '/v1/kb/graph/{id}': {
         get: {
           operationId: 'documentGraph',

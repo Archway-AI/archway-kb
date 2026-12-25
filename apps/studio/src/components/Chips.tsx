@@ -46,3 +46,13 @@ export function LockChip({ clearance }: { clearance: string }) {
     </span>
   )
 }
+
+/** A pod attached read-only, in the same monochrome lock style as clearance: a fact, not a warning. */
+export function ReadOnlyChip() {
+  return (
+    <span className="ks-lock" data-testid="read-only" title="Proposals and renames that would write here are refused">
+      <Lock aria-hidden="true" className="ks-lock__icon" size={12} strokeWidth={2} />
+      <span>read-only</span>
+    </span>
+  )
+}

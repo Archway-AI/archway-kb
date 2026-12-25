@@ -13,6 +13,7 @@ import { HomeScreen } from '../screens/Home.tsx'
 import { LibraryScreen } from '../screens/Library.tsx'
 import { NewDocumentScreen } from '../screens/NewDocument.tsx'
 import { PodsScreen } from '../screens/Pods.tsx'
+import { PodsSetupScreen } from '../screens/PodsSetup.tsx'
 import { ProposalsScreen } from '../screens/Proposals.tsx'
 import { RetrievalScreen } from '../screens/Retrieval.tsx'
 import { canonicalView, showsLibraryTree, studioPath, type CanonicalView, type StudioView } from './routes.ts'
@@ -57,6 +58,8 @@ export function StudioScreenFor({ view }: { view: CanonicalView }) {
       return <RetrievalScreen />
     case 'pods':
       return <PodsScreen />
+    case 'setup':
+      return <PodsSetupScreen />
     case 'new':
       return <NewDocumentScreen />
     case 'edit':

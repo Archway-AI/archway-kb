@@ -331,3 +331,18 @@
 .ks-localgraph__count {
   font-variant-numeric: tabular-nums;
 }
+
+.ks-asof-banner {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.ks-asof-banner__caption {
+  flex: 1 1 18rem;
+  font-size: 0.8125rem;
+}
+
+.ks-asof-pick .ks-input {
+  width: auto;
+  min-height: 2rem;
+}

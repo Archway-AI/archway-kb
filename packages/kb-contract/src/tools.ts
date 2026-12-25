@@ -17,6 +17,7 @@ import {
   Uuidv7,
   kbRegistry,
 } from './envelope.ts'
+import { INGEST_REJECT_REASONS } from './ingest.ts'
 
 // The caller's org, principal, scopes and clearance come from the
 // authenticated session, never from tool input: an agent cannot widen its own
@@ -294,6 +295,95 @@ export const KbGraphEdge = reg(
 export const KbGraphResponse = reg(
   z.strictObject({ contract: Contract, root: Uuidv7, nodes: z.array(KbGraphNode), edges: z.array(KbGraphEdge) }),
   'KbGraphResponse'
+)
+
+export const KbVaultGraphNode = reg(
+  z.strictObject({
+    id: Uuidv7,
+    uri: PodUri,
+    pod: PodSlug,
+    title: z.string(),
+    lane: Lane,
+    lifecycle: Lifecycle,
+    doc_type: DocType,
+    inbound_count: Count.describe('Edges from other documents in the filtered caller view; self-edges never count.'),
+    outbound_count: Count,
+  }),
+  'KbVaultGraphNode'
+)
+export const KbUnresolvedLink = reg(
+  z.strictObject({
+    src_uri: PodUri,
+    dst_uri: PodUri,
+    kind: EdgeKind,
+    reason: z
+      .enum(['unresolved', 'dangling', 'hidden', 'not_loaded'])
+      .describe('Callers without can_decide only ever see unresolved.'),
+    quarantine_reason: z.enum(INGEST_REJECT_REASONS).optional().describe('The quarantine code alone, for not_loaded.'),
+  }),
+  'KbUnresolvedLink'
+)
+/** `GET /v1/kb/graph`: every document in the caller view (up to `limit`, highest degree first). */
+export const KbVaultGraphResponse = reg(
+  z.strictObject({
+    contract: Contract,
+    total_nodes: Count,
+    truncated: z.boolean(),
+    nodes: z.array(KbVaultGraphNode),
+    edges: z.array(KbGraphEdge).describe('Only edges between returned documents.'),
+    unresolved: z.array(KbUnresolvedLink).optional().describe('Present only with include_unresolved=1.'),
+    unresolved_truncated: z.boolean().optional(),
+  }),
+  'KbVaultGraphResponse'
+)
+
+const TelemetryQuery = z.string().max(200).describe('Query text, truncated to 200 characters.')
+const TelemetrySection = z.strictObject({ uri: PodUri, title: z.string(), breadcrumb: z.string(), anchor: z.string() })
+/** `GET /v1/kb/telemetry/retrieval`: operator-only aggregates over the retrieval log. */
+export const KbRetrievalTelemetry = reg(
+  z.strictObject({
+    contract: Contract,
+    since: IsoDateTime,
+    totals: z.strictObject({
+      events: Count,
+      principals: Count,
+      zero_hit: Count.describe('kb_search, kb_context and debug_search events that returned nothing.'),
+      p50_ms: Count.nullable().describe('null with no events.'),
+      p95_ms: Count.nullable(),
+      hydrations: Count,
+      avg_pack_tokens: Count.nullable().describe('null with no hydrations.'),
+    }),
+    zero_hit_queries: z
+      .array(z.strictObject({ query: TelemetryQuery, count: Count, last_at: IsoDateTime, principals: Count }))
+      .max(50),
+    top_queries: z.array(z.strictObject({ query: TelemetryQuery, count: Count, avg_hits: z.number().min(0) })).max(50),
+    hot_docs: z.array(z.strictObject({ uri: PodUri, title: z.string(), hits: Count })).max(50),
+    deadwood: z
+      .array(z.strictObject({ uri: PodUri, title: z.string(), updated_at: IsoDateTime }))
+      .max(100)
+      .describe('Active documents in the caller view no event returned, oldest first.'),
+    by_principal: z.array(z.strictObject({ principal: z.string(), events: Count, zero_hit: Count })),
+    recent_events: z
+      .array(
+        z.strictObject({
+          id: Uuidv7,
+          at: IsoDateTime,
+          principal: z.string(),
+          tool: z.enum(['kb_search', 'kb_read', 'kb_context', 'debug_search']),
+          intent: Intent,
+          query: TelemetryQuery,
+          as_of: IsoDateTime,
+          latency_ms: Count,
+          hit_count: Count.describe('Chunks the event recorded; sections may be fewer.'),
+          sections: z
+            .array(TelemetrySection)
+            .describe('Recorded chunks that still exist and are in the caller view, in recorded order.'),
+        })
+      )
+      .max(30),
+    chunk_resolution_note: z.string(),
+  }),
+  'KbRetrievalTelemetry'
 )
 
 export const KbProposal = reg(

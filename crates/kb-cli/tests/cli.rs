@@ -263,6 +263,38 @@ fn serve_answers_debug_search() {
     assert!(json["hits"][0]["stages"]["rrf"]["score"].as_f64().unwrap() > 0.0);
 }
 
+#[test]
+fn serve_retain_days_prunes_at_startup_and_refuses_zero() {
+    let d = vault();
+    let (code, _, err) = run(
+        d.path(),
+        &["serve", "--addr", "127.0.0.1:0", "--retain-days", "0"],
+    );
+    assert_eq!(code, 2, "{err}");
+    let mut child = Command::new(BIN)
+        .arg("--vault")
+        .arg(d.path())
+        .args(["serve", "--addr", "127.0.0.1:0", "--retain-days", "7"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let (mut pruned, mut listening) = (String::new(), String::new());
+    err.read_line(&mut pruned).unwrap();
+    err.read_line(&mut listening).unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(
+        pruned.contains("pruned telemetry older than 7 day(s): 0 event(s), 0 hydration(s)"),
+        "{pruned}"
+    );
+    assert!(
+        listening.contains("listening on http://127.0.0.1:"),
+        "{listening}"
+    );
+}
+
 /// F4: without bearer tokens, `serve` refuses to listen beyond loopback.
 #[test]
 fn tokenless_serve_refuses_non_loopback_addr() {

@@ -25,11 +25,13 @@ export interface TemplateInput {
   lane: 'law' | 'evidence'
   authority: string
   validFrom: string
+  /** Questions the page answers; a gap mined from retrieval telemetry seeds the first one. */
+  answers?: readonly string[]
 }
 
 /** archway.kb.v1 frontmatter for a draft, then the starter headings for its type. */
-export function renderTemplate({ title, type, lane, authority, validFrom }: TemplateInput): string {
+export function renderTemplate({ title, type, lane, authority, validFrom, answers = [] }: TemplateInput): string {
   const name = title || 'Untitled'
-  const front = stringify({ title: name, type, lane, lifecycle: 'draft', authority, valid_from: validFrom, answers: [] }, { lineWidth: 0 })
+  const front = stringify({ title: name, type, lane, lifecycle: 'draft', authority, valid_from: validFrom, answers: [...answers] }, { lineWidth: 0 })
   return `---\n${front}---\n\n# ${name}\n\nOne or two sentences on what this page settles.\n\n${BODIES[templateType(type)].join('\n')}`
 }

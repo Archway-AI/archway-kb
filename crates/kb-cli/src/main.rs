@@ -100,6 +100,10 @@ enum Cmd {
         /// Re-index incrementally every N seconds and push SSE events.
         #[arg(long)]
         watch: Option<u64>,
+        /// Delete retrieval telemetry older than N days, at startup and hourly.
+        /// Without it, telemetry is kept.
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..=36_500))]
+        retain_days: Option<u32>,
     },
     /// stdio MCP server with kb_search, kb_read, kb_context, kb_propose_update.
     Mcp,
@@ -617,7 +621,11 @@ fn run(cli: Cli) -> Result<(), Fail> {
                 }
             });
         }
-        Cmd::Serve { addr, watch } => serve(cx, &addr, watch)?,
+        Cmd::Serve {
+            addr,
+            watch,
+            retain_days,
+        } => serve(cx, &addr, watch, retain_days)?,
         Cmd::Pod(c) => pod(cx, json, c)?,
         Cmd::Mcp => {
             let emb = embedder(&cx.config)?;
@@ -1306,10 +1314,17 @@ fn context(
     Ok(store.context(&lens, input, emb.as_deref())?)
 }
 
-fn serve(cx: Ctx, addr: &str, watch: Option<u64>) -> Result<(), Fail> {
+fn serve(cx: Ctx, addr: &str, watch: Option<u64>, retain_days: Option<u32>) -> Result<(), Fail> {
     kb_server::http::check_bind(addr, &cx.config).map_err(Fail::Usage)?;
     let emb = embedder(&cx.config)?;
     let store = cx.store(emb.as_deref())?;
+    if let Some(days) = retain_days {
+        let pruned = store.prune_telemetry(days)?;
+        eprintln!(
+            "archway-kb: pruned telemetry older than {days} day(s): {} event(s), {} hydration(s)",
+            pruned.events, pruned.hydrations
+        );
+    }
     let app = std::sync::Arc::new(App::new(store, cx.config, emb, cx.root, cx.db));
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -1321,6 +1336,9 @@ fn serve(cx: Ctx, addr: &str, watch: Option<u64>) -> Result<(), Fail> {
         let h = kb_server::http::Http { app, events: tx };
         if let Some(secs) = watch {
             tokio::spawn(kb_server::http::watch(h.clone(), secs));
+        }
+        if let Some(days) = retain_days {
+            tokio::spawn(kb_server::http::prune_telemetry(h.app.clone(), days));
         }
         let listener = tokio::net::TcpListener::bind(addr)
             .await

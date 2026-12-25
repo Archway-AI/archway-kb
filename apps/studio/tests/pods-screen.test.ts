@@ -9,10 +9,15 @@ import {
   EMPTY_ATTACH_FORM,
   IndexSummaryView,
   PodCard,
+  attachIndexFailedText,
   buildAttachPayload,
   connectSnippet,
+  groupPods,
+  personalPodHint,
+  principalPodHint,
   runPodAction,
 } from '../src/screens/Pods.tsx'
+import { ATTACH_INDEX_FAILED } from '../src/kb/client.ts'
 import { copyText } from '../src/kb/clipboard.ts'
 import { fetchFor, fixture } from './helpers.ts'
 
@@ -59,7 +64,7 @@ describe('attach form', () => {
   it('surfaces the exact fail-closed message for a missing path', async () => {
     const client = fresh()
     const out = await runPodAction(() => client.attachPod({ path: '/srv/pods/nowhere' }))
-    expect(out).toEqual({ ok: false, message: 'path /srv/pods/nowhere does not exist or is not a directory.' })
+    expect(out).toEqual({ ok: false, code: 'invalid_request', message: 'path /srv/pods/nowhere does not exist or is not a directory.' })
   })
 
   it('attaches a pod, returns the new list and the index summary, then detaches it', async () => {
@@ -71,7 +76,7 @@ describe('attach form', () => {
     expect(attached.pods.find((p) => p.slug === 'northstar-cdp')).toMatchObject({ external: true, kind: 'shared', title: 'Northstar CDP', group: 'Clients' })
     expect(attached.index.mode).toBe('incremental')
     const again = await runPodAction(() => client.attachPod(built.body))
-    expect(again).toEqual({ ok: false, message: 'pod northstar-cdp is already mounted.' })
+    expect(again).toEqual({ ok: false, code: 'invalid_request', message: 'pod northstar-cdp is already mounted.' })
     const detached = await client.detachPod('northstar-cdp')
     expect(detached.pods.some((p) => p.slug === 'northstar-cdp')).toBe(false)
   })
@@ -80,11 +85,11 @@ describe('attach form', () => {
 describe('detach refusals', () => {
   it('shows the 409 when an open proposal targets the pod', async () => {
     const out = await runPodAction(() => fresh().detachPod('globex'))
-    expect(out).toEqual({ ok: false, message: '1 open proposal targets globex; decide it before detaching.' })
+    expect(out).toEqual({ ok: false, code: 'conflict', message: '1 open proposal targets globex; decide it before detaching.' })
   })
 
   it('refuses a local pod with 404 and a non-operator with 403', async () => {
-    expect(await runPodAction(() => fresh().detachPod('archway'))).toEqual({ ok: false, message: 'archway is not an attached external pod.' })
+    expect(await runPodAction(() => fresh().detachPod('archway'))).toEqual({ ok: false, code: 'not_found', message: 'archway is not an attached external pod.' })
     const forbidden = await runPodAction(() => fresh(false).detachPod('globex'))
     expect(forbidden.ok).toBe(false)
     expect(!forbidden.ok && forbidden.message).toMatch(/^Only an operator can manage pods\./)
@@ -131,5 +136,58 @@ describe('connect snippets', () => {
     expect(await copyText('b', { navigator: { clipboard: { writeText: async () => Promise.reject(new Error('denied')) } }, document: doc })).toBe(true)
     expect(area.value).toBe('b')
     expect(await copyText('c', {})).toBe(false)
+  })
+})
+
+describe('PR-3C pods polish', () => {
+  const row = (slug: string, group: string | null, kind = 'shared'): KbPodRow => ({ slug, kind, title: slug, description: '', group, external: false, read_only: false, document_count: 1, path: null, subdir: null }) as KbPodRow
+
+  it('groups cards alphabetically, ungrouped under General, with no header for one group', () => {
+    const groups = groupPods([row('globex', 'Clients'), row('archway', null, 'primary'), row('acme', 'Clients'), row('forge', ' ')])
+    expect(groups.map((g) => [g.label, g.pods.map((p) => p.slug)])).toEqual([
+      ['Clients', ['globex', 'acme']],
+      ['General', ['archway', 'forge']],
+    ])
+    expect(groupPods([row('a', 'Clients'), row('b', 'Clients')])).toEqual([{ label: null, pods: [row('a', 'Clients'), row('b', 'Clients')] }])
+  })
+
+  it('renders a quiet kind eyebrow, a title link into the Library and no warning tone for personal pods', async () => {
+    const { pods } = await fresh().listPods()
+    const personal = pods.find((p) => p.kind === 'personal') as KbPodRow
+    const out = renderToStaticMarkup(createElement(PodCard, { pod: personal, canManage: true, onDetach: async () => null }))
+    expect(out).toContain('data-testid="pod-kind"')
+    expect(out).toContain(`href="/library?pod=${personal.slug}"`)
+    expect(out).not.toMatch(/data-tone="(warning|danger)"/)
+    const globex = renderToStaticMarkup(createElement(PodCard, { pod: pods.find((p) => p.slug === 'globex') as KbPodRow, canManage: true, onDetach: async () => null }))
+    expect(globex).toContain('data-testid="read-only"')
+    expect(globex).not.toMatch(/data-tone="(warning|danger)"/)
+  })
+
+  it('reports the principal pods allowlist: null for *, sorted otherwise', async () => {
+    expect((await fresh().listPods()).principal_pods).toBeNull()
+    const listed = createKbClient('', fetchFor(createFixtureHandler(fixture, { principalPods: ['globex', 'archway'] })))
+    expect((await listed.listPods()).principal_pods).toEqual(['archway', 'globex'])
+  })
+
+  it('hints before attaching a pod outside the principal allowlist', () => {
+    expect(principalPodHint(null, 'northstar-cdp')).toBeNull()
+    expect(principalPodHint(['archway', 'globex'], 'globex')).toBeNull()
+    expect(principalPodHint(['archway'], 'northstar-cdp')).toBe("Note: this pod will be mounted, but won't appear in your view until northstar-cdp is added to your principal's pods list.")
+    expect(principalPodHint(['archway'], ' ')).toContain('your principal lists its pods (archway)')
+  })
+
+  it('warns a `*` principal that a personal pod stays out of view unless named', () => {
+    expect(personalPodHint(null, 'personal')).toContain('excludes personal pods')
+    expect(personalPodHint(undefined, 'personal')).toContain("listed explicitly in your principal's pods")
+    expect(personalPodHint(null, 'shared')).toBeNull()
+    expect(personalPodHint(null, '')).toBeNull()
+    expect(personalPodHint(['personal-sam'], 'personal')).toBeNull()
+  })
+
+  it('keeps the mount when the first index fails and says so with a distinct code', async () => {
+    const client = fresh()
+    const out = await runPodAction(() => client.attachPod({ path: '/srv/pods/acme-wiki' }))
+    expect(out).toEqual({ ok: false, code: ATTACH_INDEX_FAILED, message: attachIndexFailedText('notes/onboarding.md: frontmatter is not valid YAML') })
+    expect((await client.listPods()).pods.some((p) => p.slug === 'acme-wiki')).toBe(true)
   })
 })

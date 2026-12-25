@@ -58,9 +58,11 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> {
 type Proposal = z.infer<typeof KbProposal>
 
 /** Fictional paths an operator may attach, keyed by canonical path, with the pod manifest found there. */
-const ATTACHABLE: Record<string, { subdir: string | null; pod: string; title: string; description: string }> = {
+const ATTACHABLE: Record<string, { subdir: string | null; pod: string; title: string; description: string; indexFails?: string }> = {
   '/srv/pods/globex-site': { subdir: 'kb', pod: 'globex', title: 'Globex', description: 'Brand voice, offers and campaign rules' },
   '/srv/pods/northstar-kb': { subdir: null, pod: 'northstar', title: 'Northstar', description: 'CDP event taxonomy and tracking plan' },
+  // Mounts, then its first index fails, like kb-server's `attach_index_failed`.
+  '/srv/pods/acme-wiki': { subdir: null, pod: 'acme-wiki', title: 'Acme Wiki', description: 'Imported Markdown notes', indexFails: 'notes/onboarding.md: frontmatter is not valid YAML' },
 }
 const HUB_PATH = '/srv/vault'
 
@@ -160,6 +162,124 @@ function seedProposals(fx: Fixture): Proposal[] {
   ]
 }
 
+const TELEMETRY_TOOLS = ['kb_search', 'kb_read', 'kb_context', 'debug_search'] as const
+type TelemetryTool = (typeof TELEMETRY_TOOLS)[number]
+
+/**
+ * A deterministic retrieval log, aggregated like kb-server's GET /v1/kb/telemetry/retrieval:
+ * chunks resolve through the session's view, a chunk gone since a rebuild is skipped, and query
+ * text is cut to 200 characters. Times are relative to when the handler was created.
+ */
+function createTelemetry(fx: Fixture) {
+  const t0 = Date.now()
+  const chunk = (uri: string, i = 0) => fx.byUri.get(uri)?.chunks[i]?.chunk_id ?? ''
+  const ADR = 'pod://archway/law/decisions/adr-release-freeze.md'
+  const V2 = 'pod://archway/law/policies/release-policy-v2.md'
+  const DEPLOY = 'pod://archway/law/runbooks/deploy-checklist.md'
+  const PRIVATE = 'pod://personal-operator/evidence/notes/release-thoughts.md'
+  const REBUILT = uuidv7(0x00d, 1)
+  // [principal, tool, query, chunk ids, latency ms, minutes ago]
+  const specs: Array<[string, TelemetryTool, string, string[], number, number]> = [
+    ['claude-agent', 'kb_search', 'release freeze', [chunk(ADR), chunk(V2)], 18, 5],
+    ['codex', 'kb_context', 'deploy checklist rollback', [chunk(DEPLOY), chunk(DEPLOY, 1), REBUILT], 41, 22],
+    ['claude-agent', 'kb_search', 'refund policy for gift cards', [], 9, 40],
+    ['support-bot', 'kb_search', 'refund policy for gift cards', [], 11, 95],
+    ['support-bot', 'kb_search', 'parental leave', [], 7, 180],
+    ['claude-agent', 'kb_search', 'release freeze', [chunk(ADR)], 15, 300],
+    ['operator', 'debug_search', 'release policy', [chunk(V2), chunk(PRIVATE)], 62, 600],
+    ['codex', 'kb_read', V2, [chunk(V2)], 4, 900],
+    ['claude-agent', 'kb_search', 'refund policy for gift cards', [], 10, 60 * 30],
+    ['support-bot', 'kb_search', 'release freeze', [chunk(ADR), chunk(V2)], 21, 60 * 24 * 3],
+    ['claude-agent', 'kb_search', 'holiday deploy window', [], 13, 60 * 24 * 12],
+    ['codex', 'kb_search', 'release freeze', [chunk(V2)], 17, 60 * 24 * 45],
+  ]
+  const events = specs.map(([principal, tool, query, ids, latency_ms, ago], i) => ({
+    id: uuidv7(0x00e, i),
+    at: new Date(t0 - ago * 60_000).toISOString(),
+    principal,
+    tool,
+    intent: 'both' as const,
+    query,
+    as_of: new Date(t0 - ago * 60_000).toISOString(),
+    latency_ms,
+    ids,
+  }))
+  const hydrations = [
+    { principal: 'codex', tokens: 1820, ago: 22 },
+    { principal: 'claude-agent', tokens: 2410, ago: 60 * 5 },
+  ]
+  const byChunk = new Map<string, { uri: string; title: string; breadcrumb: string; anchor: string; pod: string; doc: string }>()
+  for (const d of fx.docs) {
+    if (!inView(d.meta)) continue
+    for (const c of d.chunks) byChunk.set(c.chunk_id, { uri: d.uri, title: d.meta.title, breadcrumb: c.breadcrumb, anchor: c.anchor, pod: d.uri.slice(6).split('/')[0] ?? '', doc: d.meta.id })
+  }
+  const clip = (q: string) => [...q].slice(0, 200).join('')
+  const pct = (xs: number[], p: number) => (xs.length ? (xs[Math.min(xs.length, Math.max(1, Math.ceil((p / 100) * xs.length))) - 1] ?? null) : null)
+
+  return {
+    report(q: URLSearchParams) {
+      const raw = q.get('since')
+      const since = raw ? (raw.includes('T') ? Date.parse(raw) : Number.NaN) : t0 - 30 * 86_400_000
+      if (Number.isNaN(since)) throw new HttpError(400, 'invalid_request', 'since must be an ISO 8601 datetime with offset')
+      const tool = q.get('tool')
+      if (tool && !(TELEMETRY_TOOLS as readonly string[]).includes(tool)) throw new HttpError(400, 'invalid_request', 'tool must be kb_search, kb_read, kb_context or debug_search')
+      const pod = q.get('pod')
+      const principal = q.get('principal')
+      const inWindow = events.filter((e) => Date.parse(e.at) >= since && (!tool || e.tool === tool) && (!principal || e.principal === principal))
+      const searches = (e: (typeof events)[number]) => e.tool !== 'kb_read'
+      const zero = (e: (typeof events)[number]) => searches(e) && e.ids.length === 0
+      const sections = (e: (typeof events)[number]) => e.ids.map((id) => byChunk.get(id)).filter((c) => c !== undefined)
+      const hot = new Map<string, { uri: string; title: string; hits: number }>()
+      for (const e of inWindow) {
+        for (const doc of new Set(sections(e).filter((c) => !pod || c.pod === pod).map((c) => c.doc))) {
+          const c = sections(e).find((x) => x.doc === doc)
+          if (c) hot.set(doc, { uri: c.uri, title: c.title, hits: (hot.get(doc)?.hits ?? 0) + 1 })
+        }
+      }
+      const group = <T,>(f: (e: (typeof events)[number]) => boolean, make: (q: string, es: (typeof events)[number][]) => T) => {
+        const m = new Map<string, (typeof events)[number][]>()
+        for (const e of inWindow.filter(f)) m.set(e.query, [...(m.get(e.query) ?? []), e])
+        return [...m].map(([k, es]) => make(k, es))
+      }
+      const latencies = inWindow.map((e) => e.latency_ms).sort((a, b) => a - b)
+      const hyd = tool && tool !== 'kb_context' ? [] : hydrations.filter((h) => t0 - h.ago * 60_000 >= since && (!principal || h.principal === principal))
+      const principals = [...new Set(inWindow.map((e) => e.principal))]
+      return {
+        since: new Date(since).toISOString(),
+        totals: {
+          events: inWindow.length,
+          principals: principals.length,
+          zero_hit: inWindow.filter(zero).length,
+          p50_ms: pct(latencies, 50),
+          p95_ms: pct(latencies, 95),
+          hydrations: hyd.length,
+          avg_pack_tokens: hyd.length ? Math.round(hyd.reduce((n, h) => n + h.tokens, 0) / hyd.length) : null,
+        },
+        zero_hit_queries: group(zero, (query, es) => ({ query: clip(query), count: es.length, last_at: es[0]?.at ?? '', principals: new Set(es.map((e) => e.principal)).size })).sort(
+          (a, b) => b.count - a.count || b.last_at.localeCompare(a.last_at),
+        ),
+        top_queries: group(searches, (query, es) => ({ query: clip(query), count: es.length, avg_hits: Math.round((es.reduce((n, e) => n + e.ids.length, 0) / es.length) * 100) / 100 })).sort(
+          (a, b) => b.count - a.count || a.query.localeCompare(b.query),
+        ),
+        hot_docs: [...hot.values()].sort((a, b) => b.hits - a.hits || a.uri.localeCompare(b.uri)).slice(0, 50),
+        deadwood: fx.docs
+          .filter((d) => inView(d.meta) && d.meta.lifecycle === 'active' && !hot.has(d.meta.id) && (!pod || d.uri.startsWith(`pod://${pod}/`)))
+          .sort((a, b) => a.index.updated_at.localeCompare(b.index.updated_at) || a.uri.localeCompare(b.uri))
+          .slice(0, 100)
+          .map((d) => ({ uri: d.uri, title: d.meta.title, updated_at: d.index.updated_at })),
+        by_principal: principals
+          .map((p) => ({ principal: p, events: inWindow.filter((e) => e.principal === p).length, zero_hit: inWindow.filter((e) => e.principal === p && zero(e)).length }))
+          .sort((a, b) => b.events - a.events || a.principal.localeCompare(b.principal)),
+        recent_events: inWindow
+          .filter((e) => !pod || sections(e).some((c) => c.pod === pod))
+          .slice(0, 30)
+          .map(({ ids, ...e }) => ({ ...e, query: clip(e.query), hit_count: ids.length, sections: sections({ ...e, ids }).map(({ uri, title, breadcrumb, anchor }) => ({ uri, title, breadcrumb, anchor })) })),
+        chunk_resolution_note: 'Hot docs and event sections resolve chunk IDs from the current index (since last full rebuild).',
+      }
+    },
+  }
+}
+
 export type FixtureEvent = 'proposal' | 'reindexed'
 
 export interface FixtureOptions {
@@ -167,6 +287,8 @@ export interface FixtureOptions {
   operator?: boolean
   /** Called with the named event GET /v1/kb/events would send, as kb-server does. */
   onEvent?: (name: FixtureEvent) => void
+  /** The session's `pods` allowlist as GET /v1/kb/pods reports it; null (the default) is `*`. */
+  principalPods?: string[] | null
 }
 
 /** Proposals per page of GET /v1/kb/proposals; the cursor is the offset of the next page. */
@@ -178,7 +300,7 @@ function splitSource(markdown: string): { body: string } {
   return { body: (m ? markdown.slice(m[0].length) : markdown).replace(/^\n+/, '').replace(/\n+$/, '') }
 }
 
-export function createFixtureHandler(fx: Fixture = generateFixture(), { operator = true, onEvent = () => {} }: FixtureOptions = {}): Handler {
+export function createFixtureHandler(fx: Fixture = generateFixture(), { operator = true, onEvent = () => {}, principalPods = null }: FixtureOptions = {}): Handler {
   let index = buildIndex(fx)
   let rewrites = 0
   /** Accepting a targeted proposal writes it, re-chunks the document and re-indexes, like the engine. */
@@ -194,6 +316,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
     index = buildIndex(fx)
   }
   const proposals: Proposal[] = seedProposals(fx)
+  const telemetry = createTelemetry(fx)
   const pods: KbPodRow[] = [
     ...fx.bases.map((b) => ({
       slug: b.slug,
@@ -284,7 +407,15 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
         return ok({ total_nodes: all.length, truncated: all.length > nodes.length, nodes, edges, unresolved: unresolved.slice(0, 500), unresolved_truncated: unresolved.length > 500 })
       },
     ],
-    ['GET', /^\/v1\/kb\/pods$/, () => ok({ is_hub: true, can_manage: operator, pods: podRows() })],
+    ['GET', /^\/v1\/kb\/pods$/, () => ok({ is_hub: true, can_manage: operator, principal_pods: principalPods ? [...principalPods].sort() : null, pods: podRows() })],
+    [
+      'GET',
+      /^\/v1\/kb\/telemetry\/retrieval$/,
+      (_m, r) => {
+        requireOperator('read retrieval telemetry (needs can_decide)')
+        return ok(telemetry.report(r.query))
+      },
+    ],
     [
       'POST',
       /^\/v1\/kb\/pods\/attach$/,
@@ -313,6 +444,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
           path,
           subdir,
         })
+        if (found.indexFails) throw new HttpError(500, 'attach_index_failed', found.indexFails)
         onEvent('reindexed')
         return ok({ slug, pods: podRows(), index: indexSummary(false) }, 201)
       },
@@ -440,7 +572,8 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
       (_m, r) => {
         const input = parse(DebugSearchRequest, r.body)
         const lens = clampLens(input.lens ?? SESSION, SESSION)
-        return ok({ as_of: now(), lens, ...search(index, input, lens) })
+        const asOf = input.as_of ? Date.parse(input.as_of) : Date.now()
+        return ok({ as_of: new Date(asOf).toISOString(), lens, ...search(index, input, lens, asOf) })
       },
     ],
     [

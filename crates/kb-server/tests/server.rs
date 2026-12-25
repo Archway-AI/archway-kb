@@ -1788,6 +1788,7 @@ async fn vault_graph_is_lens_filtered_with_exact_degrees() {
     let (s, v) = graph("", "staff-token").await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["contract"], "archway.kb.v1");
+    openapi_conforms("KbVaultGraphResponse", &v);
     assert!(
         graph_uris(&v).iter().all(|u| !u.contains("personal-")),
         "personal pod leaked into a wildcard lens: {v:#}"
@@ -2389,4 +2390,501 @@ async fn attach_and_detach_over_http_fail_closed_and_keep_the_index_in_step() {
         let (s, v) = detach(slug).await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{slug}: {v}");
     }
+}
+
+/// The first chunk of the document at `uri`.
+fn chunk_of(app: &App, uri: &str) -> String {
+    let id = doc_id_any(app, uri);
+    let store = app.store.lock().unwrap();
+    store
+        .conn
+        .query_row(
+            "SELECT id FROM kb_law_chunks WHERE document_id = ?1 ORDER BY ord LIMIT 1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// A document id by URI, ignoring lenses (personal pods included).
+fn doc_id_any(app: &App, uri: &str) -> String {
+    let u = kb_core::pod_uri::PodUri::parse(uri).unwrap();
+    let store = app.store.lock().unwrap();
+    store
+        .conn
+        .query_row(
+            "SELECT d.id FROM kb_law_documents d JOIN kb_pods p ON p.id = d.pod_id WHERE p.slug = ?1 AND d.lane = ?2 AND d.path = ?3",
+            [u.pod, u.lane.as_str().to_string(), u.path],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// One synthetic `kb_retrieval_events` row, `hours` old.
+fn log_event(app: &App, tool: &str, who: &str, query: &str, chunks: &[&str], ms: i64, hours: i64) {
+    let store = app.store.lock().unwrap();
+    let (id, chunks, ms, age) = (
+        kb_core::ids::new_id(),
+        serde_json::to_string(chunks).unwrap(),
+        ms.to_string(),
+        format!("-{hours} hours"),
+    );
+    store
+        .conn
+        .execute(
+            "INSERT INTO kb_retrieval_events (id, org_id, tool, principal, intent, query, as_of, result_chunk_ids, latency_ms, created_at)
+             VALUES (?1, ?2, ?3, ?4, 'both', ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?6, CAST(?7 AS INTEGER),
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?8))",
+            [&id, &store.org_id, tool, who, query, &chunks, &ms, &age],
+        )
+        .unwrap();
+}
+
+fn log_hydration(app: &App, who: &str, tokens: i64, hours: i64) {
+    let store = app.store.lock().unwrap();
+    let (id, tokens, age) = (
+        kb_core::ids::new_id(),
+        tokens.to_string(),
+        format!("-{hours} hours"),
+    );
+    store
+        .conn
+        .execute(
+            "INSERT INTO kb_hydrations (id, org_id, principal, task, intent, as_of, token_budget, tokens_used, chunk_ids, created_at)
+             VALUES (?1, ?2, ?3, 'task', 'law', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 4000, CAST(?4 AS INTEGER), '[]',
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?5))",
+            [&id, &store.org_id, who, &tokens, &age],
+        )
+        .unwrap();
+}
+
+fn telemetry_uris(v: &Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["uri"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn retrieval_telemetry_is_operator_only_exact_and_lens_honest() {
+    let cfg = config(&principals_toml(&[
+        ("staff", r#"["*"]"#, "can_decide = true\n", "staff-token"),
+        ("viewer", r#"["*"]"#, "", "viewer-token"),
+        (
+            "archway-ops",
+            r#"["archway"]"#,
+            "can_decide = true\n",
+            "narrow-token",
+        ),
+    ]));
+    let (_d, app) = app(cfg);
+    let refunds = chunk_of(&app, "pod://archway/law/refunds.md");
+    let northstar = chunk_of(&app, "pod://client-northstar/law/northstar.md");
+    let private = chunk_of(&app, "pod://personal-sam/law/private.md");
+    let gone = "019b4a2e-0000-7000-8000-0000000000ff";
+    let long = "é".repeat(300);
+    log_event(
+        &app,
+        "kb_search",
+        "claude-agent",
+        "refund window",
+        &[&refunds, &northstar],
+        10,
+        1,
+    );
+    log_event(
+        &app,
+        "kb_search",
+        "codex",
+        "refund window",
+        &[&refunds],
+        20,
+        2,
+    );
+    log_event(&app, "kb_search", "claude-agent", "zebra diary", &[], 30, 3);
+    log_event(&app, "debug_search", "codex", "zebra diary", &[], 40, 4);
+    log_event(
+        &app,
+        "kb_context",
+        "claude-agent",
+        "ship task",
+        &[&private, gone],
+        50,
+        5,
+    );
+    log_event(&app, "kb_read", "claude-agent", &long, &[], 60, 6);
+    log_event(
+        &app,
+        "kb_search",
+        "claude-agent",
+        "ancient",
+        &[],
+        1000,
+        24 * 40,
+    );
+    log_hydration(&app, "claude-agent", 100, 1);
+    log_hydration(&app, "codex", 301, 2);
+    log_hydration(&app, "codex", 999, 24 * 40);
+    let r = http(app);
+    let get = |q: String, token: &'static str| {
+        let r = r.clone();
+        async move {
+            call(
+                &r,
+                "GET",
+                &format!("/v1/kb/telemetry/retrieval{q}"),
+                None,
+                Some(token),
+            )
+            .await
+        }
+    };
+
+    // Non-operators get a bare 403, never data.
+    let (s, v) = get(String::new(), "viewer-token").await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["error"]["code"], "forbidden");
+    openapi_conforms("KbError", &v);
+    assert!(!v.to_string().contains("refund"), "{v}");
+
+    // Bad filters fail closed.
+    for q in [
+        "?since=yesterday",
+        "?since=2026-01-02",
+        "?tool=kb_delete",
+        "?pod=Not%20A%20Slug",
+        "?owner=staff",
+    ] {
+        let (s, v) = get(q.into(), "staff-token").await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{q}: {v}");
+        assert_eq!(v["error"]["code"], "invalid_request", "{q}");
+    }
+
+    let (s, v) = get(String::new(), "staff-token").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    openapi_conforms("KbRetrievalTelemetry", &v);
+    assert_eq!(
+        v["totals"],
+        json!({"events": 6, "principals": 2, "zero_hit": 2, "p50_ms": 30, "p95_ms": 60,
+               "hydrations": 2, "avg_pack_tokens": 201})
+    );
+    assert_eq!(
+        v["zero_hit_queries"].as_array().unwrap().len(),
+        1,
+        "kb_read is not a gap: {v:#}"
+    );
+    assert_eq!(v["zero_hit_queries"][0]["query"], "zebra diary");
+    assert_eq!(v["zero_hit_queries"][0]["count"], 2);
+    assert_eq!(v["zero_hit_queries"][0]["principals"], 2);
+    let top: Vec<(String, u64, f64)> = v["top_queries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| {
+            (
+                q["query"].as_str().unwrap().into(),
+                q["count"].as_u64().unwrap(),
+                q["avg_hits"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        top,
+        [
+            ("refund window".into(), 2, 1.5),
+            ("zebra diary".into(), 2, 0.0),
+            ("ship task".into(), 1, 2.0)
+        ]
+    );
+    assert_eq!(
+        v["hot_docs"],
+        json!([
+            {"uri": "pod://archway/law/refunds.md", "title": "Refunds", "hits": 2},
+            {"uri": "pod://client-northstar/law/northstar.md", "title": "Northstar", "hits": 1}
+        ])
+    );
+    assert_eq!(
+        telemetry_uris(&v, "deadwood"),
+        ["pod://archway/law/shipping.md"]
+    );
+    assert_eq!(
+        v["by_principal"],
+        json!([
+            {"principal": "claude-agent", "events": 4, "zero_hit": 1},
+            {"principal": "codex", "events": 2, "zero_hit": 1}
+        ])
+    );
+    let recent = v["recent_events"].as_array().unwrap();
+    assert_eq!(
+        recent.len(),
+        6,
+        "the 40-day-old event is outside the window"
+    );
+    assert_eq!(recent[0]["query"], "refund window");
+    assert_eq!(recent[0]["principal"], "claude-agent");
+    assert_eq!(recent[0]["hit_count"], 2);
+    assert_eq!(
+        recent[0]["sections"],
+        json!([
+            {"uri": "pod://archway/law/refunds.md", "title": "Refunds", "breadcrumb": "Refunds > Window", "anchor": "window"},
+            {"uri": "pod://client-northstar/law/northstar.md", "title": "Northstar", "breadcrumb": "Northstar", "anchor": "northstar"}
+        ])
+    );
+    let context = &recent[4];
+    assert_eq!(context["tool"], "kb_context");
+    assert_eq!(
+        context["hit_count"], 2,
+        "recorded length, not resolved length"
+    );
+    assert_eq!(
+        context["sections"],
+        json!([]),
+        "hidden and rebuilt chunks are skipped"
+    );
+    assert_eq!(
+        recent[5]["query"], "",
+        "a kb_read that resolved nothing in view never echoes its target"
+    );
+    let body = v.to_string();
+    assert!(
+        !body.contains("personal-sam") && !body.contains("Private"),
+        "{body}"
+    );
+
+    // A lens narrowed to one pod never names a document outside it.
+    let (s, v) = get(String::new(), "narrow-token").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["hot_docs"],
+        json!([{"uri": "pod://archway/law/refunds.md", "title": "Refunds", "hits": 2}])
+    );
+    assert_eq!(
+        telemetry_uris(&v, "deadwood"),
+        ["pod://archway/law/shipping.md"]
+    );
+    assert_eq!(v["recent_events"][0]["hit_count"], 2);
+    assert_eq!(
+        telemetry_uris(&v["recent_events"][0], "sections"),
+        ["pod://archway/law/refunds.md"]
+    );
+    let body = v.to_string();
+    assert!(
+        !body.contains("northstar")
+            && !body.contains("Northstar")
+            && !body.contains("personal-sam"),
+        "{body}"
+    );
+
+    // Filters: pod, principal, tool, and an empty window.
+    let (_, v) = get("?pod=client-northstar".into(), "staff-token").await;
+    assert_eq!(
+        telemetry_uris(&v, "hot_docs"),
+        ["pod://client-northstar/law/northstar.md"]
+    );
+    assert_eq!(v["deadwood"], json!([]));
+    assert_eq!(v["recent_events"].as_array().unwrap().len(), 1);
+    let (_, v) = get("?principal=codex".into(), "staff-token").await;
+    assert_eq!(v["totals"]["events"], 2);
+    assert_eq!(v["totals"]["hydrations"], 1);
+    let (_, v) = get("?tool=kb_context".into(), "staff-token").await;
+    assert_eq!(
+        (
+            v["totals"]["events"].clone(),
+            v["totals"]["hydrations"].clone()
+        ),
+        (json!(1), json!(2))
+    );
+    let (_, v) = get("?tool=kb_search".into(), "staff-token").await;
+    assert_eq!(v["totals"]["hydrations"], 0);
+    assert!(v["totals"]["avg_pack_tokens"].is_null(), "{v}");
+    let (s, v) = get("?since=2099-01-01T00:00:00Z".into(), "staff-token").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    openapi_conforms("KbRetrievalTelemetry", &v);
+    assert_eq!(v["since"], "2099-01-01T00:00:00.000Z");
+    assert_eq!(
+        v["totals"],
+        json!({"events": 0, "principals": 0, "zero_hit": 0, "p50_ms": null, "p95_ms": null,
+               "hydrations": 0, "avg_pack_tokens": null})
+    );
+    let mut dead = telemetry_uris(&v, "deadwood");
+    dead.sort();
+    assert_eq!(
+        dead,
+        [
+            "pod://archway/law/refunds.md",
+            "pod://archway/law/shipping.md",
+            "pod://client-northstar/law/northstar.md"
+        ],
+        "with no events every visible active document is deadwood"
+    );
+}
+
+#[tokio::test]
+async fn pods_report_the_principal_allowlist() {
+    let cfg = config(&principals_toml(&[
+        ("staff", r#"["*"]"#, "can_decide = true\n", "staff-token"),
+        (
+            "named",
+            r#"["client-northstar", "archway", "archway"]"#,
+            "can_decide = true\n",
+            "named-token",
+        ),
+    ]));
+    let (_d, app) = app(cfg);
+    let r = http(app);
+    let (s, v) = call(&r, "GET", "/v1/kb/pods", None, Some("staff-token")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        v.as_object().unwrap().contains_key("principal_pods") && v["principal_pods"].is_null(),
+        "{v}"
+    );
+    let (_, v) = call(&r, "GET", "/v1/kb/pods", None, Some("named-token")).await;
+    assert_eq!(v["principal_pods"], json!(["archway", "client-northstar"]));
+}
+
+#[tokio::test]
+async fn attach_reports_a_failed_first_index_and_keeps_the_mount() {
+    let h = mounts::hub();
+    let toml = mounts::PRINCIPALS.to_string();
+    let app = hub_app(&h, &toml);
+    let (r, mut rx) = http_events(app.clone());
+    // The index cannot write its state file, so the first index after the mount fails.
+    let state = kb_store_sqlite::ingest::state_path(&app.db);
+    std::fs::create_dir_all(&state).unwrap();
+    let body = json!({"path": h.globex_repo.display().to_string(), "subdir": "kb", "slug": "client-globex"});
+    let (s, v) = call(&r, "POST", "/v1/kb/pods/attach", Some(body), None).await;
+    assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR, "{v}");
+    assert_eq!(v["error"]["code"], "attach_index_failed");
+    openapi_conforms("KbError", &v);
+    let m = v["error"]["message"].as_str().unwrap();
+    assert!(
+        !m.is_empty() && !m.contains("first index failed"),
+        "the bare cause, for Studio's own sentence: {m}"
+    );
+    assert!(
+        std::fs::read_to_string(h.hub.join("archway-kb.toml"))
+            .unwrap()
+            .contains("[pods.client-globex]"),
+        "the mount stays"
+    );
+    assert!(app.config().unwrap().pods.contains_key("client-globex"));
+    assert!(drain(&mut rx).is_empty(), "nothing announced as indexed");
+
+    // Re-index recovers once the cause is gone.
+    std::fs::remove_dir(&state).unwrap();
+    let (s, v) = call(&r, "POST", "/v1/kb/index", Some(json!({})), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, v) = call(&r, "GET", "/v1/kb/pods", None, None).await;
+    assert!(
+        v["pods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["slug"] == "client-globex" && p["document_count"] == 1),
+        "{v:#}"
+    );
+}
+
+/// P1-1: a kb_read's query is its document reference, so Event Replay shows it
+/// only when the caller can see a chunk that read returned.
+#[tokio::test]
+async fn retrieval_telemetry_never_leaks_out_of_lens_kb_read_targets() {
+    let cfg = config(&principals_toml(&[
+        ("staff", r#"["*"]"#, "can_decide = true\n", "staff-token"),
+        (
+            "archway-ops",
+            r#"["archway"]"#,
+            "can_decide = true\n",
+            "narrow-token",
+        ),
+        (
+            "sam-ops",
+            r#"["*", "personal-sam"]"#,
+            "can_decide = true\n",
+            "sam-token",
+        ),
+    ]));
+    let (_d, app) = app(cfg);
+    let refunds = chunk_of(&app, "pod://archway/law/refunds.md");
+    let northstar = chunk_of(&app, "pod://client-northstar/law/northstar.md");
+    let private = chunk_of(&app, "pod://personal-sam/law/private.md");
+    log_event(
+        &app,
+        "kb_read",
+        "sam",
+        "pod://personal-sam/law/private.md",
+        &[&private],
+        10,
+        1,
+    );
+    log_event(
+        &app,
+        "kb_read",
+        "claude-agent",
+        "pod://client-northstar/law/northstar.md",
+        &[&northstar],
+        10,
+        2,
+    );
+    log_event(
+        &app,
+        "kb_read",
+        "codex",
+        "pod://archway/law/refunds.md",
+        &[&refunds],
+        10,
+        3,
+    );
+    let r = http(app);
+    let get = |token: &'static str| {
+        let r = r.clone();
+        async move {
+            let (s, v) = call(&r, "GET", "/v1/kb/telemetry/retrieval", None, Some(token)).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            openapi_conforms("KbRetrievalTelemetry", &v);
+            v
+        }
+    };
+    let queries = |v: &Value| -> Vec<String> {
+        v["recent_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["query"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    // `*` never covers personal pods.
+    let v = get("staff-token").await;
+    assert!(!v.to_string().contains("personal-sam"), "{v:#}");
+    assert_eq!(
+        queries(&v),
+        [
+            "",
+            "pod://client-northstar/law/northstar.md",
+            "pod://archway/law/refunds.md"
+        ]
+    );
+
+    // A lens narrowed to one pod sees only that pod's targets.
+    let v = get("narrow-token").await;
+    let body = v.to_string();
+    assert!(
+        !body.contains("personal-sam") && !body.contains("client-northstar"),
+        "{v:#}"
+    );
+    assert_eq!(queries(&v), ["", "", "pod://archway/law/refunds.md"]);
+
+    // Naming the personal pod makes its read visible again.
+    let v = get("sam-token").await;
+    assert_eq!(
+        queries(&v),
+        [
+            "pod://personal-sam/law/private.md",
+            "pod://client-northstar/law/northstar.md",
+            "pod://archway/law/refunds.md"
+        ]
+    );
 }

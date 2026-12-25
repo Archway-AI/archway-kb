@@ -13,6 +13,7 @@ export type StudioView =
   | { screen: 'retrieval' }
   | { screen: 'debug' }
   | { screen: 'pods' }
+  | { screen: 'setup' }
   | { screen: 'new' }
   | { screen: 'edit'; segments: string[] }
 
@@ -55,6 +56,8 @@ export function studioPath(view: StudioView): string {
       return `/edit/${encodeSegments(v.segments)}`
     case 'graph':
       return v.focus ? `/graph?focus=${encodeURIComponent(v.focus)}` : '/graph'
+    case 'setup':
+      return '/pods/setup'
     default:
       return `/${v.screen}`
   }
@@ -78,6 +81,7 @@ export function parseStudioPath(pathname: string, search?: URLSearchParams | str
   const segments = rest.map(decode)
   if (head === 'doc' && segments.length > 0) return { screen: 'doc', segments }
   if (head === 'edit' && segments.length > 0) return { screen: 'edit', segments }
+  if (head === 'pods' && segments[0] === 'setup' && segments.length === 1) return { screen: 'setup' }
   if (head === 'graph') {
     const focus = params.get('focus')
     return focus ? { screen: 'graph', focus } : { screen: 'graph' }
@@ -117,6 +121,8 @@ export function activeNavId(view: StudioView): NavId {
     case 'edit':
     case 'new':
       return 'library'
+    case 'setup':
+      return 'pods'
     default:
       return v.screen
   }
@@ -131,6 +137,7 @@ export const SCREEN_TITLE: Record<StudioScreen, string> = {
   health: 'Health',
   retrieval: 'Retrieval',
   pods: 'Pods & settings',
+  setup: 'Day-0 setup',
   new: 'New document',
   edit: 'Edit',
 }

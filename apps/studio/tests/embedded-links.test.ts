@@ -10,8 +10,13 @@ import { DocBreadcrumb } from '../src/screens/DocView.tsx'
 import { GraphSvg } from '../src/components/GraphSvg.tsx'
 import { OpenInGraph } from '../src/components/OpenInGraph.tsx'
 import { neighbourhoodView, type GNode, type ViewNode } from '../src/kb/graph-views.ts'
+import { Day0Cta } from '../src/screens/Home.tsx'
 import { PreviewPopover } from '../src/screens/Library.tsx'
+import { PodCard } from '../src/screens/Pods.tsx'
+import { PodsSetupScreen } from '../src/screens/PodsSetup.tsx'
 import { Scores } from '../src/screens/Retrieval.tsx'
+import { ReplayPanel, TelemetryBlocks } from '../src/screens/RetrievalTelemetry.tsx'
+import type { KbPodRow } from '../src/kb/gaps.ts'
 import { V2, fixture, fixtureFetch } from './helpers.ts'
 
 // Console mounts Studio under a path and owns routing: every link must carry the base exactly once,
@@ -118,6 +123,21 @@ describe('embedded links (linkBase + host navigate)', () => {
     expect(internal[0]?.href).toBe(`${BASE}/doc/${top?.uri.slice('pod://'.length)}#${top?.anchor}`)
   })
 
+  it('Telemetry: New document, hot docs, deadwood, Open in Health and replay sections', async () => {
+    const t = await client.retrievalTelemetry({ since: new Date(Date.now() - 7 * 86_400_000).toISOString() })
+    const out = embedded(createElement(TelemetryBlocks, { t }))
+    const internal = expectSinglePrefixed(out, t.zero_hit_queries.length + 2)
+    const testIds = new Set(internal.map((a) => a['data-testid']))
+    for (const tid of ['telemetry-new-doc', 'hot-doc', 'deadwood-health']) expect(testIds).toContain(tid)
+    expect(out.html).toContain(`href="${BASE}/health?queue=orphans"`)
+    expect(internal.find((a) => a['data-testid'] === 'telemetry-new-doc')?.href).toMatch(new RegExp(`^${BASE}/new\\?title=`))
+
+    const event = t.recent_events.find((e) => e.sections.length > 0)
+    if (!event) throw new Error('fixture has no resolved event')
+    const replay = expectSinglePrefixed(embedded(createElement(ReplayPanel, { event })), event.sections.length)
+    expect(replay[0]?.href).toBe(`${BASE}/doc/${event.sections[0]?.uri.slice('pod://'.length)}#${event.sections[0]?.anchor}`)
+  })
+
   it('DocView: the pod breadcrumb', () => {
     const out = embedded(createElement(DocBreadcrumb, { items: [{ label: 'Archway', href: '/library?pod=archway' }, { label: 'law' }, { label: 'Release policy' }] }))
     const [crumb] = expectSinglePrefixed(out, 1)
@@ -146,6 +166,25 @@ describe('embedded links (linkBase + host navigate)', () => {
     const library = embedded(createElement(OpenInGraph, { set: { source: 'library', filters: { lane: 'law', type: 'policy' } }, pod: null, testId: 'library-open-in-graph' }))
     const [l] = expectSinglePrefixed(library, 1)
     expect(l?.href).toBe(`${BASE}/graph?mode=overview&set=library%3Alane%3Dlaw%26type%3Dpolicy`)
+  })
+
+  it('Pods: the pod card title opens its Library', async () => {
+    const { pods } = await client.listPods()
+    const pod = pods[0] as KbPodRow
+    const [title] = expectSinglePrefixed(embedded(createElement(PodCard, { pod, canManage: false })), 1)
+    expect(title?.['data-testid']).toBe('pod-title')
+    expect(title?.href).toBe(`${BASE}/library?pod=${encodeURIComponent(pod.slug)}`)
+  })
+
+  it('Home: the Day-0 CTA opens the setup guide', () => {
+    const [cta] = expectSinglePrefixed(embedded(createElement(Day0Cta)), 1)
+    expect(cta?.['data-testid']).toBe('day0-setup-link')
+    expect(cta?.href).toBe(`${BASE}/pods/setup`)
+  })
+
+  it('Day-0 setup: back to Pods', () => {
+    const internal = expectSinglePrefixed(embedded(createElement(PodsSetupScreen)), 1)
+    expect(internal.map((a) => a.href)).toContain(`${BASE}/pods`)
   })
 
   it('Library preview: Open goes through the host', () => {
