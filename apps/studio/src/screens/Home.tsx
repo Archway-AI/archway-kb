@@ -38,6 +38,25 @@ export function TypeTile({ type, count }: { type: string; count: number }) {
   )
 }
 
+/** The empty-hub call to action on Home, pointing at the Day-0 setup guide. */
+export function Day0Cta() {
+  return (
+    <div className="ks-day0" data-testid="day0">
+      <strong>No knowledge yet.</strong>
+      <span className="ks-muted">Five steps take this hub from empty to an agent that recalls it:</span>
+      <ol className="ks-day0__steps">
+        <li>Start: attach a Markdown or Obsidian folder, or create a pod</li>
+        <li>Index it</li>
+        <li>Connect an agent</li>
+        <li>Run a first recall check</li>
+      </ol>
+      <StudioLink href="/pods/setup" className="ks-btn ks-btn--primary" data-testid="day0-setup-link">
+        Open the Day-0 setup guide
+      </StudioLink>
+    </div>
+  )
+}
+
 export function HomeScreen() {
   const index = useDocIndex()
   const bases = useBases()
@@ -79,13 +98,7 @@ export function HomeScreen() {
         {bases.status === 'error' ? <ErrorState error={bases.error} onRetry={bases.reload} /> : null}
         {bases.status === 'loading' ? <p className="ks-dim">—</p> : null}
         {bases.status === 'ready' && (bases.data.bases.length === 0 || (data && data.rows.length === 0)) ? (
-          <div className="ks-day0" data-testid="day0">
-            <strong>No knowledge yet.</strong>
-            <span className="ks-muted">Attach a pod or run a first index to fill this hub.</span>
-            <StudioLink href="/pods" className="ks-btn ks-btn--primary">
-              Open Pods &amp; settings
-            </StudioLink>
-          </div>
+          <Day0Cta />
         ) : null}
         {bases.status === 'ready' && bases.data.bases.length > 0 && !(data && data.rows.length === 0) ? (
           <div className="ks-podgrid">

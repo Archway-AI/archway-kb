@@ -18,6 +18,7 @@ describe('studio routes', () => {
     { screen: 'health' },
     { screen: 'retrieval' },
     { screen: 'pods' },
+    { screen: 'setup' },
     { screen: 'new' },
     { screen: 'edit', segments: ['globex', 'evidence', 'notes', 'a#b.md'] },
   ]
@@ -35,6 +36,12 @@ describe('studio routes', () => {
     expect(studioPath({ screen: 'debug' })).toBe('/retrieval')
     expect(split('/bases')).toEqual({ screen: 'health' })
     expect(split('/debug')).toEqual({ screen: 'retrieval' })
+  })
+
+  it('serves Day-0 setup at /pods/setup under the Pods nav item', () => {
+    expect(studioPath({ screen: 'setup' })).toBe('/pods/setup')
+    expect(split('/pods/setup')).toEqual({ screen: 'setup' })
+    expect(activeNavId({ screen: 'setup' })).toBe('pods')
   })
 
   it('opens Home for unknown or empty paths', () => {

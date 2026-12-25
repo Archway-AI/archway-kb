@@ -35,6 +35,8 @@ const SCREENS = [
   { name: 'graph', path: '/graph', ready: '[data-testid="graph-viewport"]' },
   { name: 'proposals', path: '/proposals', ready: '[data-testid="proposal-detail"]' },
   { name: 'pods', path: '/pods', ready: '[data-testid="pod"]' },
+  { name: 'setup', path: '/pods/setup', ready: '[data-testid="day0-steps"]' },
+  { name: 'telemetry', path: '/retrieval?tab=telemetry', ready: '[data-testid="zero-hit-row"]' },
   { name: 'editor', path: '/edit/archway/law/policies/release-policy-v2.md', ready: '[data-testid="editor"] .cm-content' },
 ] as const
 // Dark fills the Obsidian palette must never use (warm Stone darks), as computed rgb().
@@ -572,13 +574,95 @@ async function proposalsTriage(page: Page) {
   check('proposals: Accept all clean decides the batch in order', left === 0, `${(await progress.innerText()).replace(/\s+/g, ' ')}; Codex batch left in Open: ${left}`)
 }
 
+async function timeTravel(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const path = '/retrieval?q=release%20freeze&as_of=2026-08-01'
+  await open(page, path, '[data-testid="as-of-diff"]')
+  const summary = await page.getByTestId('as-of-diff-summary').innerText()
+  const left = await page.getByTestId('as-of-left').allInnerTexts()
+  check('time-travel: now-vs-then diff', /^\+\d+ entered · -[1-9]\d* left · \d+ rank changes?$/.test(summary) && left.some((t) => /freeze/i.test(t)), `${summary}; left: ${left.join(' | ')}`)
+  const caption = await page.getByTestId('as-of-caption').innerText()
+  check('time-travel: honesty caption always visible', caption.includes('does not restore earlier wording'), caption)
+  await page.reload({ waitUntil: 'load' })
+  await page.getByTestId('as-of-diff').waitFor({ timeout: 20_000 })
+  const date = await page.getByTestId('as-of-date').inputValue()
+  check('time-travel: as_of deep link survives reload', date === '2026-08-01' && page.url().includes('as_of=2026-08-01'), `date input ${date}; ${new URL(page.url()).search}`)
+  await page.getByTestId('as-of-now').click()
+  await page.waitForFunction(() => !location.search.includes('as_of='))
+  await page.getByTestId('as-of-diff').waitFor({ state: 'detached', timeout: 10_000 })
+  await page.locator('[data-testid="hit-row"]').first().waitFor()
+  check('time-travel: Now clears as_of', (await page.getByTestId('as-of-diff').count()) === 0 && (await page.getByTestId('as-of-date').inputValue()) === '', new URL(page.url()).search)
+
+  await open(page, `${V2}?as_of=2026-05-01`, '[data-testid="doc-as-of-banner"]')
+  const banner = page.getByTestId('doc-as-of-banner')
+  const valid = await banner.getAttribute('data-valid')
+  const text = (await banner.innerText()).replace(/\s+/g, ' ')
+  check('reader: as-of banner marks a not-yet-valid document', valid === 'false' && text.includes('Not valid on 2026-05-01') && text.includes('does not restore earlier wording'), text)
+  await page.getByTestId('doc-as-of-back').click()
+  await page.waitForFunction(() => !location.search.includes('as_of='))
+  await page.getByTestId('doc-as-of-banner').waitFor({ state: 'detached', timeout: 10_000 })
+  check('reader: Back to current clears as_of', (await page.getByTestId('doc-as-of-banner').count()) === 0, new URL(page.url()).search || '(no query)')
+}
+
+async function telemetry(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/retrieval?tab=telemetry', '[data-testid="zero-hit-row"]')
+  const stats = (await page.getByTestId('telemetry-stats').innerText()).replace(/\s+/g, ' ')
+  check('telemetry: stats strip with p50/p95', /events \d+/i.test(stats) && /\d+ ms \/ \d+ ms/i.test(stats), stats)
+  const firstQuery = (await page.locator('[data-testid="zero-hit-row"] td').first().innerText()).trim()
+  await page.getByTestId('telemetry-new-doc').first().click()
+  await page.waitForURL('**/new?**')
+  await page.getByTestId('new-title').waitFor()
+  const title = await page.getByTestId('new-title').inputValue()
+  check('telemetry: zero-hit query prefills New document', title === firstQuery, `query "${firstQuery}" → title "${title}"`)
+
+  await open(page, '/retrieval?tab=telemetry', '[data-testid="telemetry-event"]')
+  await page.getByTestId('telemetry-event').filter({ hasText: 'deploy checklist rollback' }).first().click()
+  const panel = page.getByTestId('replay-panel')
+  await panel.waitFor()
+  const sections = await panel.getByTestId('replay-section').count()
+  const note = await panel.getByTestId('replay-note').innerText()
+  const heading = (await panel.locator('h3').innerText()).replace(/\s+/g, ' ')
+  check('telemetry: event replay shows what the principal received', /^What \S+ received at /.test(heading) && sections >= 1 && note.startsWith('Resolved'), `${heading}; ${sections} sections; ${note}`)
+  await page.getByTestId('deadwood-health').click()
+  await page.waitForURL('**/health?queue=orphans')
+  check('telemetry: deadwood opens Health', new URL(page.url()).search === '?queue=orphans', page.url())
+}
+
+async function day0(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page, '/', '[data-testid="pod-card"]')
+  await open(page, '/pods/setup', '[data-testid="day0-steps"]')
+  await page.evaluate(() => localStorage.removeItem('ks:day0'))
+  await page.reload({ waitUntil: 'load' })
+  // Index completes once the document index has loaded, so wait for the checklist to settle on Connect.
+  await page.locator('[data-testid="day0-steps"][data-current="connect"]').waitFor({ timeout: 20_000 })
+  const doneAt = async () => page.locator('[data-testid^="day0-step-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-testid')?.slice('day0-step-'.length)}=${e.getAttribute('data-done')}`).join(' '))
+  const initial = await doneAt()
+  check('day0: server facts complete Start and Index', initial.startsWith('start=true index=true connect=false recall=false'), initial)
+  await page.getByTestId('day0-mark-connected').click()
+  await page.getByTestId('day0-recall-query').fill('release freeze')
+  await page.getByTestId('day0-recall-run').click()
+  const hit = page.getByTestId('day0-recall-hit')
+  await hit.waitFor({ timeout: 10_000 })
+  const hitText = (await hit.innerText()).replace(/\s+/g, ' ')
+  await page.getByTestId('day0-live').waitFor({ timeout: 10_000 })
+  const after = await doneAt()
+  check('day0: recall check completes the checklist', hitText.startsWith('Your agent would get:') && after.endsWith('done=true'), `${hitText}; ${after}`)
+
+  await open(page, '/pods', '[data-testid="pod-group"]')
+  const groups = await page.getByTestId('pod-group').count()
+  const personalTone = await page.locator('[data-testid="pod"]').filter({ has: page.locator('[data-kind="personal"]') }).locator('[data-tone="warning"], [data-tone="danger"]').count()
+  check('pods: grouped cards, no warning tone on personal', groups >= 2 && personalTone === 0, `${groups} groups; ${personalTone} warning chips on personal`)
+}
+
 async function main() {
   mkdirSync(OUT, { recursive: true })
   const browser = await chromium.launch({ executablePath: CHROMIUM, headless: true, args: ['--no-sandbox'] })
   try {
     const page = await browser.newPage()
     watch(page)
-    const steps: Array<(page: Page, browser: Browser) => Promise<void>> = [renders, typography, reader, palette, live, newDocument, redirects, retrieval, health, healthToGraph, graphModes, libraryPreview, editorAuthoring, editor, proposalsTriage]
+    const steps: Array<(page: Page, browser: Browser) => Promise<void>> = [renders, typography, reader, palette, live, newDocument, redirects, retrieval, timeTravel, telemetry, day0, health, healthToGraph, graphModes, libraryPreview, editorAuthoring, editor, proposalsTriage]
     for (const step of steps) {
       try {
         await step(page, browser)

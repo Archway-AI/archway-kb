@@ -19,6 +19,9 @@ pub enum KbError {
     NotFound,
     Conflict(String),
     Internal(String),
+    /// `pods/attach` saved and mounted the pod, but its first index failed.
+    /// The mount stays; the operator re-indexes or detaches.
+    AttachIndexFailed(String),
 }
 
 impl KbError {
@@ -30,6 +33,7 @@ impl KbError {
             KbError::NotFound => "not_found",
             KbError::Conflict(_) => "conflict",
             KbError::Internal(_) => "internal",
+            KbError::AttachIndexFailed(_) => "attach_index_failed",
         }
     }
     pub fn message(&self) -> String {
@@ -37,7 +41,8 @@ impl KbError {
             KbError::BadRequest(m)
             | KbError::Conflict(m)
             | KbError::Internal(m)
-            | KbError::ReadOnly(m) => m.clone(),
+            | KbError::ReadOnly(m)
+            | KbError::AttachIndexFailed(m) => m.clone(),
             KbError::Unauthorized => "missing or invalid credentials".into(),
             KbError::Forbidden => "this principal may not do that".into(),
             KbError::NotFound => "not found".into(),

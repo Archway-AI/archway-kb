@@ -193,6 +193,64 @@ fn schema_is_the_contract_eight_tables() {
         .collect();
     want.sort();
     assert_eq!(names, want);
+    let fts: Vec<String> = store
+        .conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%fts5%' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(fts, ["kb_law_chunks_fts", "kb_law_chunks_trgm"]);
+}
+
+#[test]
+fn prune_telemetry_drops_only_expired_rows() {
+    let (_d, store, config) = setup();
+    let lens = default_lens(&store, &config);
+    search(&store, &lens, "refunds");
+    let input: KbContextInput = serde_json::from_value(json!({ "task": "refunds" })).unwrap();
+    store.context(&lens, input, None).unwrap();
+    let age = |table: &str, days: i64| {
+        store
+            .conn
+            .execute(
+                &format!(
+                    "UPDATE {table} SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{days} days')
+                     WHERE rowid = (SELECT min(rowid) FROM {table})"
+                ),
+                [],
+            )
+            .unwrap();
+    };
+    let count = |table: &str| -> i64 {
+        store
+            .conn
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    // Two events (search, context) and one hydration; age the first of each.
+    assert_eq!(
+        (count("kb_retrieval_events"), count("kb_hydrations")),
+        (2, 1)
+    );
+    age("kb_retrieval_events", 40);
+    age("kb_hydrations", 40);
+    assert!(store.prune_telemetry(0).is_err(), "zero days is refused");
+    let fresh = store.prune_telemetry(60).unwrap();
+    assert_eq!(
+        (fresh.events, fresh.hydrations),
+        (0, 0),
+        "nothing is that old"
+    );
+    let pruned = store.prune_telemetry(30).unwrap();
+    assert_eq!((pruned.events, pruned.hydrations), (1, 1));
+    assert_eq!(
+        (count("kb_retrieval_events"), count("kb_hydrations")),
+        (1, 0)
+    );
+    let again = store.prune_telemetry(30).unwrap();
+    assert_eq!((again.events, again.hydrations), (0, 0), "idempotent");
 }
 
 #[test]

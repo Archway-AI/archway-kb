@@ -3,6 +3,7 @@
 use crate::{App, connect};
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -37,7 +38,7 @@ fn status(e: &KbError) -> StatusCode {
         KbError::Forbidden | KbError::ReadOnly(_) => StatusCode::FORBIDDEN,
         KbError::NotFound => StatusCode::NOT_FOUND,
         KbError::Conflict(_) => StatusCode::CONFLICT,
-        KbError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        KbError::Internal(_) | KbError::AttachIndexFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -417,7 +418,20 @@ async fn vault_graph(
     .await
 }
 
-/// Pod management, re-index and connect snippets belong to the operator.
+async fn telemetry(
+    State(h): State<Http>,
+    headers: HeaderMap,
+    q: Result<Query<kb_store_sqlite::telemetry::TelemetryQuery>, QueryRejection>,
+) -> Response {
+    blocking(&h, &headers, false, move |app, who| {
+        operator(who)?;
+        let Query(q) = q.map_err(|e| KbError::BadRequest(e.body_text()))?;
+        app.with(who, |s, l, _| s.retrieval_telemetry(l, &q))
+    })
+    .await
+}
+
+/// Pod management, re-index, connect snippets and telemetry belong to the operator.
 fn operator(who: &PrincipalConfig) -> KbResult<()> {
     if who.can_decide {
         Ok(())
@@ -481,7 +495,21 @@ struct PodsResponse {
     contract: &'static str,
     is_hub: bool,
     can_manage: bool,
+    /// The caller's `pods` allowlist, sorted, or `null` when it holds `*`.
+    /// Studio warns before attaching a pod the caller would not see.
+    principal_pods: Option<Vec<String>>,
     pods: Vec<PodRow>,
+}
+
+/// `None` for a `*` principal; else its named pods, sorted and deduplicated.
+fn principal_pods(who: &PrincipalConfig) -> Option<Vec<String>> {
+    if who.pods.iter().any(|p| p == "*") {
+        return None;
+    }
+    let mut pods = who.pods.clone();
+    pods.sort();
+    pods.dedup();
+    Some(pods)
 }
 
 async fn pods(State(h): State<Http>, headers: HeaderMap) -> Response {
@@ -492,6 +520,7 @@ async fn pods(State(h): State<Http>, headers: HeaderMap) -> Response {
             contract: CONTRACT,
             is_hub,
             can_manage: who.can_decide && is_hub,
+            principal_pods: principal_pods(who),
             pods: pod_rows(app, &cfg, who)?,
         })
     })
@@ -580,6 +609,8 @@ async fn attach_pod(State(h): State<Http>, headers: HeaderMap, b: Bytes) -> Resp
         let (slug, report) = app.remount(|_, cfg| {
             kb_core::hub::plan_attach(cfg, &app.root, req).map_err(KbError::BadRequest)
         })?;
+        // The code says the pod is mounted; the message is the index error alone.
+        let report = report.map_err(|e| KbError::AttachIndexFailed(e.message()))?;
         let index = IndexSummary::new(report, started);
         Ok(PodsChanged {
             contract: CONTRACT,
@@ -616,7 +647,7 @@ async fn detach_pod(State(h): State<Http>, headers: HeaderMap, b: Bytes) -> Resp
             }
             Ok((slug, next))
         })?;
-        let index = IndexSummary::new(report, started);
+        let index = IndexSummary::new(report?, started);
         Ok(PodsChanged {
             contract: CONTRACT,
             pods: pod_rows(app, &app.config()?, who)?,
@@ -737,9 +768,27 @@ pub fn router(h: Http) -> Router {
         .route("/v1/kb/pods/detach", post(detach_pod))
         .route("/v1/kb/index", post(reindex))
         .route("/v1/kb/connect", get(connect_snippets))
+        .route("/v1/kb/telemetry/retrieval", get(telemetry))
         .route("/v1/kb/events", get(events))
         .layer(middleware::from_fn_with_state(h.clone(), guard))
         .with_state(h)
+}
+
+/// How often `serve --retain-days` prunes telemetry after the startup pass.
+pub const PRUNE_EVERY_SECS: u64 = 3600;
+
+/// Prune retrieval telemetry older than `days` every [`PRUNE_EVERY_SECS`].
+/// `serve` runs the first pass itself before it listens.
+pub async fn prune_telemetry(app: Arc<App>, days: u32) {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(PRUNE_EVERY_SECS));
+    tick.tick().await;
+    loop {
+        tick.tick().await;
+        let app = app.clone();
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || app.prune_telemetry(days)).await {
+            eprintln!("archway-kb: telemetry prune failed: {}", e.message());
+        }
+    }
 }
 
 /// Re-run the incremental index every `secs` and announce changes over SSE.

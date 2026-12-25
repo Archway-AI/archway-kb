@@ -14,6 +14,8 @@ import { loadEditorSource } from '../kb/markdown.ts'
 import { uriFromSegments, uriSegments } from '../kb/paths.ts'
 import { podLabel } from '../kb/pods.ts'
 import { DAY_MS, relativeTime } from '../kb/time.ts'
+import { AS_OF_CAPTION, asOfIso, notValidText } from '../kb/time-travel.ts'
+import { useUrlState } from '../kb/url-state.ts'
 import './reader.css'
 
 const docPath = (uri: string) => `/doc/${uriSegments(uri).join('/')}`
@@ -144,12 +146,45 @@ function AgentMenu({ onCopy, onPack, debugHref }: { onCopy: () => void; onPack: 
   )
 }
 
+/** `View as of…`: a date picker that sets `?as_of=`. */
+function AsOfPicker({ value, onChange }: { value: string; onChange: (date: string | null) => void }) {
+  const [open, setOpen] = useState(false)
+  if (!open && value === '')
+    return (
+      <button type="button" className="ks-btn" onClick={() => setOpen(true)} data-testid="doc-as-of-open">
+        View as of…
+      </button>
+    )
+  return (
+    <label className="ks-asof-pick">
+      <span className="ks-visually-hidden">View as of</span>
+      <input className="ks-input" type="date" value={value.slice(0, 10)} onChange={(e) => onChange(e.target.value || null)} data-testid="doc-as-of" />
+    </label>
+  )
+}
+
+/** The as-of banner: what the date means, or why the document is not valid then. */
+export function AsOfBanner({ doc, asOf, onBack }: { doc: { valid_from: string | null; valid_until: string | null }; asOf: string; onBack: () => void }) {
+  const invalid = notValidText(doc, asOf)
+  return (
+    <div className="ks-banner ks-asof-banner" role="status" data-testid="doc-as-of-banner" data-valid={invalid ? 'false' : 'true'} data-ds-surface="app">
+      {invalid ? <strong>{invalid}.</strong> : <strong>Viewing as of {asOf.slice(0, 10)}.</strong>}
+      <span className="ks-dim ks-asof-banner__caption">{AS_OF_CAPTION}</span>
+      <button type="button" className="ks-linkbtn" onClick={onBack} data-testid="doc-as-of-back">
+        Back to current
+      </button>
+    </div>
+  )
+}
+
 function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocIndex; indexVersion: number }) {
   const { client, agent, setUi, showToast } = useKb()
   const bases = useBases()
   const id = row.document.id
+  const [url, setUrl] = useUrlState({ as_of: '' })
+  const asOf = asOfIso(url.as_of)
   // The index version changes on every live re-index, so an accepted proposal shows up here.
-  const read = useAsync(() => client.readDocument(id), `read:${id}:${indexVersion}`, { keep: true })
+  const read = useAsync(() => client.readDocument(id, asOf ? { as_of: asOf } : {}), `read:${id}:${indexVersion}:${asOf ?? ''}`, { keep: true })
   const graph = useAsync(() => client.documentGraph(id, 1), `graph:${id}:${indexVersion}`, { keep: true })
   const wide = useIsWide('(min-width: 1024px)')
   const [railOpen, setRailOpen] = useState<boolean | null>(null)
@@ -243,6 +278,7 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
           <button type="button" className="ks-btn" onClick={copyUri} data-testid="copy-uri">
             Copy URI
           </button>
+          <AsOfPicker value={url.as_of} onChange={(d) => setUrl({ as_of: d })} />
           <AgentMenu onCopy={copyForAgent} onPack={() => setUi({ agent: true })} debugHref={debugHref} />
           <StudioLink className="ks-btn" href={`/edit/${segments.join('/')}`} data-testid="edit-link">
             Edit
@@ -257,6 +293,7 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
           </p>
           <h1 className="ks-display ks-reading__title">{doc.title}</h1>
           {doc.tldr.trim() ? <p className="ks-reading__dek">{doc.tldr}</p> : null}
+          {asOf ? <AsOfBanner doc={doc} asOf={asOf} onBack={() => setUrl({ as_of: null })} /> : null}
           {doc.lifecycle === 'superseded' ? (
             <div className="ks-banner ks-supersession" role="status" data-testid="supersession-banner" data-ds-surface="app">
               <strong>Superseded.</strong>

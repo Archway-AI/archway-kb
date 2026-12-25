@@ -19,7 +19,6 @@ import {
  * get an explanatory state instead of a crash.
  */
 export const KB_GAP_ROUTES: readonly { readonly method: string; readonly path: string; readonly why: string }[] = [
-  { method: 'GET', path: '/v1/kb/graph', why: 'The whole-vault link graph for the Graph screen.' },
   { method: 'GET', path: '/v1/kb/pods', why: 'Mounted pods with operator facts for the Pods screen.' },
   { method: 'POST', path: '/v1/kb/pods/attach', why: 'Attach an external pod to the hub.' },
   { method: 'POST', path: '/v1/kb/pods/detach', why: 'Detach an external pod from the hub.' },
@@ -31,6 +30,8 @@ export const KB_STUDIO_EXTENSION_ROUTES = [
   { method: 'GET', path: '/v1/kb/docs' },
   { method: 'GET', path: '/v1/kb/docs/{id}/raw' },
   { method: 'POST', path: '/v1/kb/rename/preview' },
+  { method: 'GET', path: '/v1/kb/graph' },
+  { method: 'GET', path: '/v1/kb/telemetry/retrieval' },
 ] as const
 
 /** One document as the index lists it: contract metadata plus facts derived from its body. */
@@ -147,7 +148,14 @@ export const KbPodRow = z.object({
 })
 export type KbPodRow = z.infer<typeof KbPodRow>
 
-export const KbPodsResponse = z.object({ contract: Contract, is_hub: z.boolean(), can_manage: z.boolean(), pods: z.array(KbPodRow) })
+export const KbPodsResponse = z.object({
+  contract: Contract,
+  is_hub: z.boolean(),
+  can_manage: z.boolean(),
+  /** The caller's `pods` allowlist, sorted; null for a `*` principal. Absent on older servers. */
+  principal_pods: z.array(z.string()).nullable().optional(),
+  pods: z.array(KbPodRow),
+})
 export type KbPodsResponse = z.infer<typeof KbPodsResponse>
 
 export const KbIndexSummary = z.object({

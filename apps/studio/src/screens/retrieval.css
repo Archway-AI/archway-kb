@@ -276,3 +276,164 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* PR-3C: filters, as-of scrubber, Custom lens */
+.ks-debug__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+}
+
+.ks-debug__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.ks-debug__caption {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.ks-asof {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.ks-asof__date {
+  width: auto;
+}
+
+.ks-asof__scrub {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.ks-asof__scrub input[type='range'] {
+  width: min(14rem, 40vw);
+  accent-color: var(--ds-accent);
+}
+
+.ks-asof__diff {
+  margin-bottom: 1rem;
+}
+
+.ks-asof__diff p {
+  margin: 0;
+}
+
+.ks-asof__changes {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.ks-customlens {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.ks-customlens__scope {
+  display: inline-flex;
+  flex-direction: row;
+  padding: 0.25rem 0.625rem;
+  font-family: var(--ds-font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+}
+
+/* PR-3C: Telemetry and gap mining */
+.ks-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.ks-telemetry__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+}
+
+.ks-telemetry__tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.ks-telemetry__stats {
+  align-items: stretch;
+}
+
+.ks-telemetry__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (max-width: 900px) {
+  .ks-telemetry__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ks-telemetry__block {
+  min-width: 0;
+}
+
+.ks-telemetry__blockhead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.ks-telemetry__list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.ks-telemetry__list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  padding: 0.125rem 0;
+  overflow-wrap: anywhere;
+}
+
+.ks-telemetry__note {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.ks-telemetry__calm p {
+  margin: 0;
+}
+
+.ks-replay {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--ds-line);
+}
+
+.ks-replay__title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ks-replay__sections {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}

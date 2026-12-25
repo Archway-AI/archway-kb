@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { z } from 'zod'
 import type { KbProposeUpdateInput, ProposalDecision } from '@archwayai/kb-contract'
-import { createKbClient, type KbClient } from './client.ts'
+import { ATTACH_INDEX_FAILED, KbHttpError, createKbClient, type KbClient } from './client.ts'
 import { INITIAL_LIVE, debounce, invalidationsFor, liveReducer, subscribeKbEvents, type LiveState, type ResourceKey } from './events.ts'
 import type { KbDocIndexRow, KbPodAttachRequest, KbPodsResponse } from './gaps.ts'
 import { useStudioNavigation, withQuery } from './navigation.tsx'
@@ -348,9 +348,15 @@ export function useKbActions() {
         return out
       },
       attachPod: async (input: z.input<typeof KbPodAttachRequest>) => {
-        const out = await client.attachPod(input)
-        store.invalidate(['pods', 'bases', 'docIndex'])
-        return out
+        try {
+          const out = await client.attachPod(input)
+          store.invalidate(['pods', 'bases', 'docIndex'])
+          return out
+        } catch (e) {
+          // The pod is mounted even though its first index failed: show it in the list.
+          if (e instanceof KbHttpError && e.code === ATTACH_INDEX_FAILED) store.invalidate(['pods', 'bases', 'docIndex'])
+          throw e
+        }
       },
       detachPod: async (slug: string) => {
         const out = await client.detachPod(slug)

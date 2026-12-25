@@ -9,6 +9,7 @@ pub mod lens;
 pub mod query;
 pub mod search;
 pub mod source;
+pub mod telemetry;
 mod vec_ext;
 
 use api::{KbError, KbResult};

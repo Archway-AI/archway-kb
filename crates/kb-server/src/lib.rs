@@ -94,10 +94,13 @@ impl App {
     /// Change the hub's mounts. Lock order is always `store`, then `config`:
     /// `plan` sees the config as of the store lock, so two changes never race;
     /// the new config is saved and indexed before it becomes visible to readers.
+    /// Once the config is saved the change stands, so the index result comes
+    /// back separately: an `Err` there means the mount changed but the index
+    /// did not follow.
     pub fn remount<T>(
         &self,
         plan: impl FnOnce(&Store, &Config) -> KbResult<(T, Config)>,
-    ) -> KbResult<(T, IndexReport)> {
+    ) -> KbResult<(T, KbResult<IndexReport>)> {
         let mut store = self.lock_store()?;
         let current = self.config()?;
         let (out, next) = plan(&store, &current)?;
@@ -107,6 +110,14 @@ impl App {
             .config
             .write()
             .map_err(|_| KbError::Internal("config lock poisoned".into()))? = next;
-        Ok((out, report?))
+        Ok((out, report))
+    }
+
+    /// Delete retrieval telemetry older than `retain_days`.
+    pub fn prune_telemetry(
+        &self,
+        retain_days: u32,
+    ) -> KbResult<kb_store_sqlite::telemetry::PruneSummary> {
+        self.lock_store()?.prune_telemetry(retain_days)
     }
 }

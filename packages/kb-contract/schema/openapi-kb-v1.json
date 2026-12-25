@@ -523,6 +523,208 @@
         }
       }
     },
+    "/v1/kb/graph": {
+      "get": {
+        "operationId": "vaultGraph",
+        "description": "Every document in the caller view, highest degree first, with only the edges between returned documents.",
+        "parameters": [
+          {
+            "name": "pod",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PodSlug"
+            }
+          },
+          {
+            "name": "lane",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Lane"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000,
+              "default": 2000
+            }
+          },
+          {
+            "name": "include_unresolved",
+            "in": "query",
+            "required": false,
+            "description": "Add links from returned documents whose target the caller cannot see.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbVaultGraphResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kb/telemetry/retrieval": {
+      "get": {
+        "operationId": "retrievalTelemetry",
+        "description": "Needs the can_decide capability. Aggregates the retrieval log since `since` (default 30 days). Chunks resolve through the caller lens; `pod` narrows hot_docs, deadwood and recent_events.",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "pod",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PodSlug"
+            }
+          },
+          {
+            "name": "principal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "tool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "kb_search",
+                "kb_read",
+                "kb_context",
+                "debug_search"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbRetrievalTelemetry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused: missing capability, or a non-loopback Host or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found in the caller view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KbError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/kb/graph/{id}": {
       "get": {
         "operationId": "documentGraph",
@@ -2088,6 +2290,349 @@
         ],
         "additionalProperties": false
       },
+      "KbRetrievalTelemetry": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "principals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "zero_hit": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "kb_search, kb_context and debug_search events that returned nothing."
+              },
+              "p50_ms": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "null with no events."
+              },
+              "p95_ms": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hydrations": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "avg_pack_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "null with no hydrations."
+              }
+            },
+            "required": [
+              "events",
+              "principals",
+              "zero_hit",
+              "p50_ms",
+              "p95_ms",
+              "hydrations",
+              "avg_pack_tokens"
+            ],
+            "additionalProperties": false
+          },
+          "zero_hit_queries": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "Query text, truncated to 200 characters."
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "last_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "principals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "query",
+                "count",
+                "last_at",
+                "principals"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "top_queries": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "Query text, truncated to 200 characters."
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "avg_hits": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "query",
+                "count",
+                "avg_hits"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hot_docs": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "$ref": "#/components/schemas/PodUri"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "hits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "uri",
+                "title",
+                "hits"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "deadwood": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "$ref": "#/components/schemas/PodUri"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              },
+              "required": [
+                "uri",
+                "title",
+                "updated_at"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Active documents in the caller view no event returned, oldest first."
+          },
+          "by_principal": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "principal": {
+                  "type": "string"
+                },
+                "events": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "zero_hit": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "principal",
+                "events",
+                "zero_hit"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "recent_events": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Uuidv7"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "principal": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string",
+                  "enum": [
+                    "kb_search",
+                    "kb_read",
+                    "kb_context",
+                    "debug_search"
+                  ]
+                },
+                "intent": {
+                  "$ref": "#/components/schemas/Intent"
+                },
+                "query": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "Query text, truncated to 200 characters."
+                },
+                "as_of": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "latency_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "hit_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Chunks the event recorded; sections may be fewer."
+                },
+                "sections": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "uri": {
+                        "$ref": "#/components/schemas/PodUri"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "breadcrumb": {
+                        "type": "string"
+                      },
+                      "anchor": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "uri",
+                      "title",
+                      "breadcrumb",
+                      "anchor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Recorded chunks that still exist and are in the caller view, in recorded order."
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "principal",
+                "tool",
+                "intent",
+                "query",
+                "as_of",
+                "latency_ms",
+                "hit_count",
+                "sections"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "chunk_resolution_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract",
+          "since",
+          "totals",
+          "zero_hit_queries",
+          "top_queries",
+          "hot_docs",
+          "deadwood",
+          "by_principal",
+          "recent_events",
+          "chunk_resolution_note"
+        ],
+        "additionalProperties": false
+      },
       "KbSearchHit": {
         "type": "object",
         "properties": {
@@ -2234,6 +2779,146 @@
           "breadcrumb",
           "anchor",
           "body"
+        ],
+        "additionalProperties": false
+      },
+      "KbUnresolvedLink": {
+        "type": "object",
+        "properties": {
+          "src_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "dst_uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EdgeKind"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unresolved",
+              "dangling",
+              "hidden",
+              "not_loaded"
+            ],
+            "description": "Callers without can_decide only ever see unresolved."
+          },
+          "quarantine_reason": {
+            "description": "The quarantine code alone, for not_loaded.",
+            "type": "string",
+            "enum": [
+              "malformed",
+              "oversized",
+              "raw_secret",
+              "personal_path",
+              "pod_boundary"
+            ]
+          }
+        },
+        "required": [
+          "src_uri",
+          "dst_uri",
+          "kind",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "KbVaultGraphNode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuidv7"
+          },
+          "uri": {
+            "$ref": "#/components/schemas/PodUri"
+          },
+          "pod": {
+            "$ref": "#/components/schemas/PodSlug"
+          },
+          "title": {
+            "type": "string"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/Lane"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/Lifecycle"
+          },
+          "doc_type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+          },
+          "inbound_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Edges from other documents in the filtered caller view; self-edges never count."
+          },
+          "outbound_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "uri",
+          "pod",
+          "title",
+          "lane",
+          "lifecycle",
+          "doc_type",
+          "inbound_count",
+          "outbound_count"
+        ],
+        "additionalProperties": false
+      },
+      "KbVaultGraphResponse": {
+        "type": "object",
+        "properties": {
+          "contract": {
+            "type": "string",
+            "const": "archway.kb.v1"
+          },
+          "total_nodes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbVaultGraphNode"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbGraphEdge"
+            },
+            "description": "Only edges between returned documents."
+          },
+          "unresolved": {
+            "description": "Present only with include_unresolved=1.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KbUnresolvedLink"
+            }
+          },
+          "unresolved_truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "contract",
+          "total_nodes",
+          "truncated",
+          "nodes",
+          "edges"
         ],
         "additionalProperties": false
       },
