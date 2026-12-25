@@ -113,6 +113,7 @@ export function createKbClient(baseUrl = '', fetchImpl: Fetch = (...args) => fet
       if (query.pod) params.set('pod', query.pod)
       if (query.lane) params.set('lane', query.lane)
       if (query.limit !== undefined) params.set('limit', String(query.limit))
+      if (query.includeUnresolved) params.set('include_unresolved', '1')
       const qs = params.toString()
       return gap('GET /v1/kb/graph', call(KbVaultGraphResponse, `/v1/kb/graph${qs ? `?${qs}` : ''}`))
     },

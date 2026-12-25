@@ -1,15 +1,19 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { stringify } from 'yaml'
 import { parsePodUri } from '@archwayai/kb-contract'
+import { DiagnosticList, EditorPanes, EditorToolbar, useEditorPane } from '../components/EditorPanes.tsx'
+import { FrontmatterDrawer } from '../components/FrontmatterDrawer.tsx'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../components/MarkdownEditor.tsx'
+import { UnderlineTabs } from '../components/UnderlineTabs.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
 import { StudioLink, useBases, useDocIndex, useKbActions, usePodScope, usePods, type DocIndex } from '../kb/context.tsx'
 import { lintMarkdown, type LintDiagnostic } from '../kb/lint.ts'
 import { podOf } from '../kb/paths.ts'
 import { podKindsOf, podLabel, type Base } from '../kb/pods.ts'
 import { folderOf } from '../kb/bursts.ts'
+import { renderTemplate } from '../kb/templates.ts'
+import { wikilinkOptions } from '../kb/wikilink-complete.ts'
 import './editor.css'
 
 /** `Holiday Freeze Window!` → `holiday-freeze-window`. */
@@ -43,11 +47,9 @@ export function newDocUri({ pod, lane, folder, title }: NewDocInput): string | n
   return parsePodUri(uri).ok ? uri : null
 }
 
-/** archway.kb.v1 frontmatter for a draft, then starter headings for its lane. */
-export function seedNewDocument({ title, type, lane, authority, validFrom }: { title: string; type: string; lane: 'law' | 'evidence'; authority: string; validFrom: string }): string {
-  const front = stringify({ title: title || 'Untitled', type, lane, lifecycle: 'draft', authority, valid_from: validFrom, answers: [] }, { lineWidth: 0 })
-  const headings = lane === 'law' ? ['## Rules', '', '## Procedure', ''] : ['## Findings', '', '## Context', '']
-  return `---\n${front}---\n\n# ${title || 'Untitled'}\n\nOne or two sentences on what this page settles.\n\n${headings.join('\n')}`
+/** archway.kb.v1 frontmatter for a draft, then starter headings for its type (see `templates.ts`). */
+export function seedNewDocument(input: { title: string; type: string; lane: 'law' | 'evidence'; authority: string; validFrom: string }): string {
+  return renderTemplate(input)
 }
 
 /** The contract caps a rationale at 4000 characters; the proposed location is appended to it. */
@@ -125,6 +127,10 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
     const t = setTimeout(() => setDiagnostics(lint(text)), 150)
     return () => clearTimeout(t)
   }, [text, lint])
+  const complete = useCallback((q: string) => wikilinkOptions(index.rows, q, { selfUri, podKinds }), [index, selfUri, podKinds])
+  const [pane, setPane] = useEditorPane()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [tab, setTab] = useState<'checks' | 'propose'>('checks')
   const errors = diagnostics.filter((d) => d.severity === 'error')
   const maxRationale = rationaleMax(uri)
   const filed = result?.ok === true
@@ -211,62 +217,77 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
               ) : null}
             </p>
           </div>
-          <MarkdownEditor
-            key={editorKey}
-            initialText={text}
-            lint={lint}
-            onChange={(t) => {
-              setEdited(true)
-              setText(t)
-            }}
-            onReady={(h) => (handle.current = h)}
+          <EditorToolbar pane={pane} onPane={setPane} onFrontmatter={() => setDrawerOpen(true)} />
+          <EditorPanes
+            pane={pane}
+            text={text}
+            knownUris={index.knownUris}
+            editor={
+              <MarkdownEditor
+                key={editorKey}
+                initialText={text}
+                lint={lint}
+                complete={complete}
+                onChange={(t) => {
+                  setEdited(true)
+                  setText(t)
+                }}
+                onReady={(h) => (handle.current = h)}
+              />
+            }
           />
         </div>
 
         <aside className="ks-editor__side">
           <section className="ks-card">
-            <h2 className="ks-section-label">Diagnostics</h2>
-            {diagnostics.length === 0 ? (
-              <p className="ks-dim">No problems found.</p>
-            ) : (
-              <ul className="ks-editor__diags">
-                {diagnostics.map((d, i) => (
-                  <li key={`${d.rule}:${d.from}:${i}`}>
-                    <button type="button" className="ks-editor__diag" data-testid="lint-diagnostic" data-severity={d.severity} data-rule={d.rule} onClick={() => handle.current?.select(d.from, d.to)}>
-                      <span className="ks-editor__sev">{d.severity}</span>
-                      <span className="ks-editor__rule">{d.rule}</span>
-                      <span className="ks-editor__msg">{d.message}</span>
+            <UnderlineTabs
+              label="Inspector"
+              idPrefix="ks-new-inspector"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { id: 'checks', label: 'Checks', count: diagnostics.length, testId: 'inspector-checks' },
+                { id: 'propose', label: 'Propose', testId: 'inspector-propose' },
+              ]}
+            />
+            <div className="ks-editor__tabpanel" role="tabpanel" aria-labelledby={`ks-new-inspector-${tab}`}>
+              {tab === 'checks' ? (
+                <DiagnosticList
+                  diagnostics={diagnostics}
+                  onPick={(d) => {
+                    if (pane === 'preview') setPane('split')
+                    handle.current?.select(d.from, d.to)
+                  }}
+                />
+              ) : (
+                <>
+                  <label className="ks-editor__label" htmlFor="ks-new-rationale">
+                    Rationale (required)
+                  </label>
+                  <input id="ks-new-rationale" className="ks-input" value={rationale} maxLength={maxRationale} onChange={(e) => setRationale(e.target.value)} placeholder="Why this page is needed" data-testid="new-rationale" />
+                  <div className="ks-editor__row">
+                    <button type="button" className="ks-btn ks-btn--primary" disabled={!canSubmit} onClick={submit} data-testid="new-submit">
+                      {busy ? 'Filing…' : filed ? 'Proposed' : 'Propose document'}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <section className="ks-card">
-            <h2 className="ks-section-label">Propose new document</h2>
-            <label className="ks-editor__label" htmlFor="ks-new-rationale">
-              Rationale (required)
-            </label>
-            <input id="ks-new-rationale" className="ks-input" value={rationale} maxLength={maxRationale} onChange={(e) => setRationale(e.target.value)} placeholder="Why this page is needed" data-testid="new-rationale" />
-            <div className="ks-editor__row">
-              <button type="button" className="ks-btn ks-btn--primary" disabled={!canSubmit} onClick={submit} data-testid="new-submit">
-                {busy ? 'Filing…' : filed ? 'Proposed' : 'Propose document'}
-              </button>
+                  </div>
+                  {errors.length > 0 ? <p className="ks-dim">Fix the {errors.length} error{errors.length === 1 ? '' : 's'} before proposing.</p> : null}
+                  {result?.ok ? (
+                    <div className="ks-banner ks-banner--ok" role="status" data-testid="new-result">
+                      Filed proposal <span className="ks-mono">{result.id}</span>. <StudioLink href="/proposals">Review it in Proposals →</StudioLink>
+                    </div>
+                  ) : null}
+                  {result && !result.ok ? (
+                    <div className="ks-notice" data-tone="danger" role="alert">
+                      {result.message}
+                    </div>
+                  ) : null}
+                </>
+              )}
             </div>
-            {errors.length > 0 ? <p className="ks-dim">Fix the {errors.length} error{errors.length === 1 ? '' : 's'} before proposing.</p> : null}
-            {result?.ok ? (
-              <div className="ks-banner ks-banner--ok" role="status" data-testid="new-result">
-                Filed proposal <span className="ks-mono">{result.id}</span>. <StudioLink href="/proposals">Review it in Proposals →</StudioLink>
-              </div>
-            ) : null}
-            {result && !result.ok ? (
-              <div className="ks-notice" data-tone="danger" role="alert">
-                {result.message}
-              </div>
-            ) : null}
           </section>
         </aside>
       </div>
+      {drawerOpen ? <FrontmatterDrawer text={text} onClose={() => setDrawerOpen(false)} onApply={(next) => handle.current?.replaceAll(next)} /> : null}
     </div>
   )
 }

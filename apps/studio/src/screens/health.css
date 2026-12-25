@@ -2,11 +2,119 @@
   min-width: 0;
 }
 
+.ks-health__summary-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  margin-bottom: 1.25rem;
+}
+
+.ks-health__summary,
+.ks-health__breakdown {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.ks-health__summary {
+  width: 100%;
+}
+
+.ks-health__summary th,
+.ks-health__summary td,
+.ks-health__breakdown th,
+.ks-health__breakdown td {
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid var(--ds-line);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.ks-health__summary thead th,
+.ks-health__breakdown thead th {
+  color: var(--ds-muted);
+  font-weight: 500;
+  font-size: 0.75rem;
+}
+
+.ks-health__summary tbody tr[aria-current='true'] {
+  background: var(--ds-hover);
+}
+
+.ks-health__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ks-health__summary td.ks-health__num,
+.ks-health__breakdown td.ks-health__num {
+  text-align: right;
+}
+
+.ks-health__metric {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ks-health__metric:hover {
+  text-decoration: underline;
+}
+
+.ks-health__def {
+  cursor: help;
+}
+
+.ks-health__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.ks-health__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .ks-health__meta {
-  margin: 0 0 1rem;
+  margin: 0;
   color: var(--ds-muted);
   font-size: 0.875rem;
   max-width: 48rem;
+}
+
+.ks-health__fix {
+  margin-bottom: 1rem;
+  font-size: 0.875rem;
+}
+
+.ks-health__fix summary {
+  cursor: pointer;
+  color: var(--ds-muted);
+}
+
+.ks-health__fix ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.ks-health__breakdown {
+  margin-bottom: 1rem;
+}
+
+.ks-health__breakdown caption {
+  text-align: left;
+  font-weight: 500;
+  padding-bottom: 0.25rem;
 }
 
 .ks-health__guard {
@@ -18,21 +126,15 @@
 }
 
 .ks-health__list {
-  display: none;
+  display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .ks-health__table {
   min-width: 0;
   overflow-x: auto;
-}
-
-@media (max-width: 899px) {
-  .ks-health__table {
-    display: none;
-  }
-  .ks-health__list {
-    display: flex;
-  }
 }

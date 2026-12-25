@@ -97,6 +97,20 @@ export type KbVaultGraphNode = z.infer<typeof KbVaultGraphNode>
 export type KbVaultGraphEdge = z.infer<typeof KbGraphEdge>
 export type EdgeKindValue = z.infer<typeof EdgeKind>
 
+/**
+ * A link from a returned document whose target the caller cannot see. Callers without the operator
+ * capability only ever get `unresolved`; an operator learns `dangling` (nothing there), `hidden`
+ * (outside the lens) or `not_loaded` (quarantined at ingest, with the code alone).
+ */
+export const KbUnresolvedLink = z.object({
+  src_uri: PodUri,
+  dst_uri: z.string(),
+  kind: EdgeKind,
+  reason: z.enum(['unresolved', 'dangling', 'hidden', 'not_loaded']),
+  quarantine_reason: z.enum(['malformed', 'oversized', 'raw_secret', 'personal_path', 'pod_boundary']).optional(),
+})
+export type KbUnresolvedLink = z.infer<typeof KbUnresolvedLink>
+
 /** `GET /v1/kb/graph`: every node the caller may see, ordered by degree, and the edges between them. */
 export const KbVaultGraphResponse = z.object({
   contract: Contract,
@@ -104,6 +118,9 @@ export const KbVaultGraphResponse = z.object({
   truncated: z.boolean(),
   nodes: z.array(KbVaultGraphNode),
   edges: z.array(KbGraphEdge),
+  /** Only with `include_unresolved=1`. */
+  unresolved: z.array(KbUnresolvedLink).optional(),
+  unresolved_truncated: z.boolean().optional(),
 })
 export type KbVaultGraphResponse = z.infer<typeof KbVaultGraphResponse>
 
@@ -111,6 +128,8 @@ export interface KbVaultGraphQuery {
   pod?: string
   lane?: z.infer<typeof Lane>
   limit?: number
+  /** Adds `unresolved`: lens-honest ghost links. */
+  includeUnresolved?: boolean
 }
 
 export const KbPodRow = z.object({

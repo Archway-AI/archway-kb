@@ -384,6 +384,7 @@ struct VaultGraphQuery {
     pod: Option<String>,
     lane: Option<String>,
     limit: Option<u32>,
+    include_unresolved: Option<String>,
 }
 
 async fn vault_graph(
@@ -400,8 +401,17 @@ async fn vault_graph(
             ),
         };
         let pod = q.pod.as_deref().filter(|p| !p.is_empty());
+        let include_unresolved = match q.include_unresolved.as_deref() {
+            None | Some("" | "0" | "false") => false,
+            Some("1" | "true") => true,
+            Some(_) => {
+                return Err(KbError::BadRequest(
+                    "include_unresolved must be 1 or 0".into(),
+                ));
+            }
+        };
         app.with(who, |s, l, _| {
-            s.vault_graph(l, pod, lane, q.limit.unwrap_or(2000))
+            s.vault_graph(l, pod, lane, q.limit.unwrap_or(2000), include_unresolved)
         })
     })
     .await

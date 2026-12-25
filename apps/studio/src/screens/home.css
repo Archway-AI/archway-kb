@@ -204,7 +204,32 @@
 }
 
 .ks-change--burst details summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
   cursor: pointer;
+  list-style: none;
+}
+
+.ks-change--burst details summary::-webkit-details-marker {
+  display: none;
+}
+
+.ks-change--burst details summary > span:first-child::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 0.375rem;
+  color: var(--ds-dim);
+  transition: transform 120ms ease;
+}
+
+.ks-change--burst details[open] summary > span:first-child::before {
+  transform: rotate(90deg);
+}
+
+.ks-change--burst .ks-change__when {
+  margin-left: 0;
 }
 
 .ks-typegrid {

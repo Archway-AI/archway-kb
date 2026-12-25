@@ -1873,6 +1873,161 @@ async fn vault_graph_is_lens_filtered_with_exact_degrees() {
     }
 }
 
+/// The vault behind the unresolved-link tests: `release.md` links to a missing
+/// URI, to `secret.md` (restricted when `secret` is set, else absent) and to a
+/// quarantined file whose detail text must never surface.
+fn unresolved_app(secret: bool) -> (tempfile::TempDir, Arc<App>) {
+    let cfg = config(&principals_toml(&[
+        ("staff", r#"["*"]"#, "can_decide = true\n", "staff-token"),
+        ("viewer", r#"["*"]"#, "", "viewer-token"),
+    ]));
+    let mut extra = vec![
+        (
+            "archway/law/release.md",
+            doc(
+                "Release",
+                "edges:\n  - kind: cites\n    to: pod://archway/law/missing.md\n  \
+                 - kind: cites\n    to: pod://archway/law/secret.md\n  \
+                 - kind: cites\n    to: pod://archway/law/leaky.md\n  \
+                 - kind: cites\n    to: pod://archway/law/refunds.md\n",
+                "Release notes.",
+            ),
+        ),
+        (
+            "archway/law/leaky.md",
+            doc(
+                "Leaky",
+                "",
+                &format!("key {}{}", "AKIA", "ABCDEFGHIJKLMNOP"),
+            ),
+        ),
+    ];
+    if secret {
+        extra.push((
+            "archway/law/secret.md",
+            restricted("Secret Merger Plan", "Restricted body."),
+        ));
+    }
+    app_with(cfg, &extra)
+}
+
+fn unresolved_from<'a>(v: &'a Value, src: &str) -> Vec<&'a Value> {
+    v["unresolved"]
+        .as_array()
+        .unwrap_or_else(|| panic!("unresolved missing: {v:#}"))
+        .iter()
+        .filter(|u| u["src_uri"] == src)
+        .collect()
+}
+
+#[tokio::test]
+async fn vault_graph_unresolved_is_opt_in_and_lens_honest() {
+    let (d, app) = unresolved_app(true);
+    let r = http(app);
+    let get = |q: &'static str, token: &'static str| {
+        let r = r.clone();
+        async move { call(&r, "GET", &format!("/v1/kb/graph{q}"), None, Some(token)).await }
+    };
+    const SRC: &str = "pod://archway/law/release.md";
+
+    // Default and `=0`: the body carries no unresolved keys at all.
+    for q in ["", "?include_unresolved=0", "?include_unresolved=false"] {
+        let (s, v) = get(q, "viewer-token").await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert!(v.get("unresolved").is_none(), "{q}: {v:#}");
+        assert!(v.get("unresolved_truncated").is_none(), "{q}: {v:#}");
+    }
+    let (s, v) = get("?include_unresolved=maybe", "viewer-token").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    openapi_conforms("KbError", &v);
+
+    // Non-operator: every target reads `unresolved`, with the same four keys.
+    let (s, viewer) = get("?include_unresolved=1", "viewer-token").await;
+    assert_eq!(s, StatusCode::OK, "{viewer}");
+    assert_eq!(viewer["unresolved_truncated"], false);
+    let rows = unresolved_from(&viewer, SRC);
+    let dsts: Vec<&str> = rows
+        .iter()
+        .map(|u| u["dst_uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        dsts,
+        [
+            "pod://archway/law/leaky.md",
+            "pod://archway/law/missing.md",
+            "pod://archway/law/secret.md"
+        ],
+        "sorted, and the visible refunds.md is resolved"
+    );
+    let strip = |u: &Value| {
+        let mut u = u.clone();
+        u.as_object_mut().unwrap().remove("dst_uri");
+        u.to_string()
+    };
+    for u in &rows {
+        assert_eq!(
+            strip(u),
+            json!({"src_uri": SRC, "kind": "cites", "reason": "unresolved"}).to_string(),
+            "{u}"
+        );
+    }
+
+    // The same URI absent from another vault gives byte-identical unresolved output.
+    let (_d2, app2) = unresolved_app(false);
+    let r2 = http(app2);
+    let (_, without) = call(
+        &r2,
+        "GET",
+        "/v1/kb/graph?include_unresolved=1",
+        None,
+        Some("viewer-token"),
+    )
+    .await;
+    assert_eq!(
+        viewer["unresolved"].to_string(),
+        without["unresolved"].to_string(),
+        "a restricted target must read exactly like a missing one"
+    );
+
+    // Operator: the reason, and for a quarantined file only its code.
+    let (s, staff) = get("?include_unresolved=1", "staff-token").await;
+    assert_eq!(s, StatusCode::OK, "{staff}");
+    let by_dst = |dst: &str| {
+        unresolved_from(&staff, SRC)
+            .into_iter()
+            .find(|u| u["dst_uri"] == dst)
+            .unwrap_or_else(|| panic!("{dst}: {staff:#}"))
+            .clone()
+    };
+    assert_eq!(
+        by_dst("pod://archway/law/missing.md"),
+        json!({"src_uri": SRC, "dst_uri": "pod://archway/law/missing.md", "kind": "cites", "reason": "dangling"})
+    );
+    assert_eq!(
+        by_dst("pod://archway/law/secret.md"),
+        json!({"src_uri": SRC, "dst_uri": "pod://archway/law/secret.md", "kind": "cites", "reason": "hidden"})
+    );
+    assert_eq!(
+        by_dst("pod://archway/law/leaky.md"),
+        json!({"src_uri": SRC, "dst_uri": "pod://archway/law/leaky.md", "kind": "cites",
+               "reason": "not_loaded", "quarantine_reason": "raw_secret"})
+    );
+    let body = staff.to_string();
+    let root = d.path().canonicalize().unwrap();
+    for leak in [
+        "AKIA",
+        "Secret Merger Plan",
+        root.to_str().unwrap(),
+        "detail",
+    ] {
+        assert!(!body.contains(leak), "{leak} leaked: {staff:#}");
+    }
+    assert!(
+        !viewer.to_string().contains("quarantine_reason"),
+        "{viewer:#}"
+    );
+}
+
 #[tokio::test]
 async fn pods_redact_paths_and_management_needs_capability() {
     let cfg = config(&principals_toml(&[

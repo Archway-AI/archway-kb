@@ -35,15 +35,15 @@ const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticM
 describe('proposal list', () => {
   it('counts every status tab and filters by status', async () => {
     const { proposals } = await fresh().client.listProposals()
-    expect(countByStatus(proposals)).toEqual({ open: 2, accepted: 1, declined: 1, withdrawn: 1, all: 5 })
+    expect(countByStatus(proposals)).toEqual({ open: 5, accepted: 1, declined: 1, withdrawn: 1, all: 8 })
     expect(filterByStatus(proposals, 'open').every((p) => p.status === 'open')).toBe(true)
-    expect(filterByStatus(proposals, 'all')).toHaveLength(5)
+    expect(filterByStatus(proposals, 'all')).toHaveLength(8)
   })
 
   it('renders title or target URI, author, time, status and decline code', async () => {
     const { proposals } = await fresh().client.listProposals()
     const out = html(createElement(ProposalList, { proposals, selectedId: proposals[0]?.id ?? null, uriOf, onSelect: () => {} }))
-    expect(out.match(/data-testid="proposal-item"/g)).toHaveLength(5)
+    expect(out.match(/data-testid="proposal-item"/g)).toHaveLength(8)
     expect(out).toContain(V2)
     expect(out).toContain('Globex campaign freeze window')
     expect(out).toContain('agent:support-bot')

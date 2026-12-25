@@ -71,6 +71,8 @@ interface KbContextValue {
   /** Records a write from this tab, so its own live echo does not raise a toast. */
   markLocalWrite: () => void
   agent: { doc: { uri: string; title: string } | null; setDoc: (doc: { uri: string; title: string } | null) => void }
+  /** Window-wide keyboard shortcuts (triage keys included). False when embedded in a host that owns its keys. */
+  shortcuts: boolean
   ui: StudioUi
   setUi: (patch: Partial<StudioUi>) => void
   toast: Toast | null
@@ -99,7 +101,19 @@ const subscribeScope = (fn: () => void) => {
   }
 }
 
-export function KbProvider({ apiBaseUrl = '', linkBase = '', live: liveEnabled = true, children }: { apiBaseUrl?: string; linkBase?: string; live?: boolean; children: ReactNode }) {
+export function KbProvider({
+  apiBaseUrl = '',
+  linkBase = '',
+  live: liveEnabled = true,
+  shortcuts = true,
+  children,
+}: {
+  apiBaseUrl?: string
+  linkBase?: string
+  live?: boolean
+  shortcuts?: boolean
+  children: ReactNode
+}) {
   const client = useMemo(() => createKbClient(apiBaseUrl), [apiBaseUrl])
   const store = useMemo(
     () =>
@@ -182,12 +196,13 @@ export function KbProvider({ apiBaseUrl = '', linkBase = '', live: liveEnabled =
         lastLocal.current = Date.now()
       },
       agent: { doc: agentDoc, setDoc: setAgentDoc },
+      shortcuts,
       ui,
       setUi: (patch) => setUiState((u) => ({ ...u, ...patch })),
       toast,
       showToast,
     }
-  }, [client, linkBase, store, live, agentDoc, ui, toast, showToast])
+  }, [client, linkBase, store, live, agentDoc, shortcuts, ui, toast, showToast])
   return <KbContext.Provider value={value}>{children}</KbContext.Provider>
 }
 
