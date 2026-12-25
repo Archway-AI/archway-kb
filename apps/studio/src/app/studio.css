@@ -270,8 +270,6 @@ h4 {
   padding: 0 0.5rem;
   font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ds-dim);
 }
 
@@ -740,8 +738,6 @@ h4 {
   padding: 0.375rem 0.625rem 0.25rem;
   font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ds-dim);
 }
 
@@ -957,25 +953,10 @@ h4 {
   letter-spacing: -0.01em;
 }
 
-.ks-eyebrow {
-  margin: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ds-accent);
-}
-
-.ks-eyebrow--quiet {
-  color: var(--ds-dim);
-}
-
 .ks-section-label {
   margin: 0 0 0.75rem;
   font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ds-dim);
 }
 
@@ -1218,8 +1199,6 @@ h4 {
   margin: 0 0 0.75rem;
   font-size: 0.8125rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--ds-muted);
 }
 
@@ -1486,8 +1465,6 @@ h4 {
 .ks-kpi__label {
   font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--ds-muted);
 }
 

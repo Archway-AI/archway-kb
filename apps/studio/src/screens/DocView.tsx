@@ -288,9 +288,6 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
 
       <article className="ks-reading" data-ds-surface="docs" data-testid="reading">
         <header className="ks-reading__head">
-          <p className="ks-eyebrow">
-            {doc.type} · {doc.lane}
-          </p>
           <h1 className="ks-display ks-reading__title">{doc.title}</h1>
           {doc.tldr.trim() ? <p className="ks-reading__dek">{doc.tldr}</p> : null}
           {asOf ? <AsOfBanner doc={doc} asOf={asOf} onBack={() => setUrl({ as_of: null })} /> : null}
@@ -364,6 +361,10 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
           <div>
             <dt>Type</dt>
             <dd>{doc.type}</dd>
+          </div>
+          <div>
+            <dt>Lane</dt>
+            <dd>{doc.lane}</dd>
           </div>
           <div>
             <dt>Trust</dt>
