@@ -93,6 +93,11 @@
   letter-spacing: -0.025em;
 }
 
+.ks-podcell__kind {
+  font-size: 0.8125rem;
+  text-transform: capitalize;
+}
+
 .ks-podcell__desc {
   font-size: 0.8125rem;
   color: var(--ds-muted);

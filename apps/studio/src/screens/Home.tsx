@@ -80,7 +80,6 @@ export function HomeScreen() {
   return (
     <div className="ks-page ks-home">
       <header className="ks-home__intro" data-ds-surface="docs">
-        <p className="ks-eyebrow">Knowledge</p>
         <h1 className="ks-display">Knowledge</h1>
         <p className="ks-home__dek" data-testid="home-dek">
           {dek}
@@ -108,8 +107,8 @@ export function HomeScreen() {
               const evidence = rows?.filter((r) => r.document.lane === 'evidence').length
               return (
                 <StudioLink key={b.id} href={`/library?pod=${encodeURIComponent(b.slug)}`} className="ks-podcell" data-testid="pod-card" data-kind={b.kind}>
-                  <span className="ks-eyebrow ks-eyebrow--quiet">{b.kind}</span>
                   <span className="ks-podcell__title">{podLabel(b)}</span>
+                  <span className="ks-podcell__kind ks-dim">{b.kind}</span>
                   {b.description ? <span className="ks-podcell__desc">{b.description}</span> : null}
                   <span className="ks-podcell__counts">
                     <span className="ks-podcell__count" data-metric>

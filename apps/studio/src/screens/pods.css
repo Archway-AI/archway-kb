@@ -240,6 +240,12 @@
 
 .ks-pods__kind {
   margin: 0;
+  font-size: 0.8125rem;
+  text-transform: capitalize;
+}
+
+.ks-pods__summary .ks-kpi__label::first-letter {
+  text-transform: uppercase;
 }
 
 .ks-pods__title a {

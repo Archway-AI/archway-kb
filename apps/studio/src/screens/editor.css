@@ -17,7 +17,7 @@
 .ks-editor__diag:hover, .ks-editor__diag:focus-visible { outline: 2px solid var(--ds-focus, var(--ds-foreground)); outline-offset: -1px; }
 .ks-editor__diag[data-severity='error'] { border-left-color: var(--ds-danger); background: var(--ds-danger-soft); }
 .ks-editor__diag[data-severity='warning'] { border-left-color: var(--ds-warning); background: var(--ds-warning-soft); }
-.ks-editor__sev { font-size: 11px; text-transform: uppercase; font-weight: 700; }
+.ks-editor__sev { font-size: 11px; text-transform: capitalize; font-weight: 700; }
 .ks-editor__rule { font-family: var(--ds-font-mono); font-size: 11px; overflow-wrap: anywhere; }
 .ks-editor__msg { grid-column: 1 / -1; font-size: 13px; overflow-wrap: anywhere; }
 

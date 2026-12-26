@@ -154,9 +154,6 @@ export function PodCard({ pod, canManage, onDetach }: { pod: KbPodRow; canManage
   }
   return (
     <article className="ks-card ks-pods__card" data-testid="pod" data-slug={pod.slug} data-external={pod.external}>
-      <p className="ks-eyebrow ks-eyebrow--quiet ks-pods__kind" data-testid="pod-kind" data-kind={pod.kind}>
-        {pod.kind}
-      </p>
       <header className="ks-pods__card-head">
         <h3 className="ks-pods__title">
           <StudioLink href={`/library?pod=${encodeURIComponent(pod.slug)}`} data-testid="pod-title">
@@ -168,6 +165,9 @@ export function PodCard({ pod, canManage, onDetach }: { pod: KbPodRow; canManage
           <span className="ks-pods__unit"> docs</span>
         </span>
       </header>
+      <p className="ks-dim ks-pods__kind" data-testid="pod-kind" data-kind={pod.kind}>
+        {pod.kind}
+      </p>
       <p className="ks-mono ks-dim ks-pods__slug">{pod.slug}</p>
       <div className="ks-chips">
         <Chip value={pod.external ? 'external' : 'local'} />
