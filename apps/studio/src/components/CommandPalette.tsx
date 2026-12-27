@@ -1,40 +1,67 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowRight, FileText, Search, X } from 'lucide-react'
+import { useState } from 'react'
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter, Button, SelectField } from '@archwayai/ui/ui'
+import { classifyActor } from '../kb/actors.ts'
+import { TriangleAlert, FileText } from 'lucide-react'
+import type { FrameSearchResult, FrameSearchProvider } from '@archwayai/ui/frame'
+import { failureReason } from './States.tsx'
+import { visibility } from '../kb/document-facts.ts'
+import { METRIC_DEFS } from '../kb/metrics.ts'
+import { knowledgeNav } from '../workspace/routes.ts'
 import { copyText } from '../kb/clipboard.ts'
-import { useBases, useDocIndex, useKb, useKbActions, useLiveStatus, usePodScope, usePods, useProposals, useStudioLocation, useStudioNavigate } from '../kb/context.tsx'
-import { uriFromSegments, uriSegments } from '../kb/paths.ts'
+import {
+  useBases,
+  useDocIndex,
+  useKb,
+  useKbActions,
+  useLiveStatus,
+  usePodScope,
+  usePods,
+  useProposals,
+  useStudioLocation,
+  useStudioNavigate,
+} from '../kb/context.tsx'
+import { podOf, uriFromSegments, uriSegments } from '../kb/paths.ts'
 import { podLabels } from '../kb/pods.ts'
-import { openCount } from '../kb/proposal-pages.ts'
-import { parseQuery, rankDocs, removeToken } from '../kb/search-rank.ts'
+import { parseQuery, rankDocs } from '../kb/search-rank.ts'
 import { nextThemePreference, THEME_LABEL } from '../kb/theme.ts'
 import { parseStudioPath } from '../workspace/routes.ts'
 import { useTheme } from '../workspace/StudioRoot.tsx'
 
-interface Item {
-  id: string
-  group: 'Documents' | 'Sections' | 'Actions'
-  label: ReactNode
-  hint?: ReactNode
-  run: () => void
-  kind: 'doc' | 'section' | 'action'
+const stateName = (value?: string) => (value === 'superseded' ? 'Replaced' : value ? value.charAt(0).toUpperCase() + value.slice(1) : 'Status unknown')
+
+type SearchReply = {
+  failure?: string
+  key: string
+  hits: { uri: string; chunk_id: string; breadcrumb: string; title: string; snippet: string; anchor: string }[] | null
 }
 
-const SECTION_DEBOUNCE_MS = 150
-const FOCUSABLE = 'input, button, [href], [tabindex]:not([tabindex="-1"])'
-
-/** The global ⌘K palette: local document ranking, server sections, and actions. */
-export function KbCommandPalette() {
-  const { ui, setUi } = useKb()
-  if (!ui.palette) return null
-  return <Palette onClose={() => setUi({ palette: false })} />
+export function scheduleSearch(client: Pick<import('../kb/client.ts').KbClient, 'search'>, key: string, setReply: (result: SearchReply) => void) {
+  const controller = new AbortController()
+  const { signal } = controller
+  const timer = setTimeout(() => {
+    client.search(JSON.parse(key), { signal }).then(
+      ({ hits }) => {
+        if (!signal.aborted) setReply({ key, hits })
+      },
+      (error: unknown) => {
+        if (!signal.aborted) setReply({ key, hits: null, failure: failureReason(error) })
+      }
+    )
+  }, 150)
+  return () => {
+    clearTimeout(timer)
+    controller.abort()
+  }
 }
 
-function Palette({ onClose }: { onClose: () => void }) {
-  const { client, showToast } = useKb()
+export function useKnowledgeSearch() {
+  const [filters, setFilters] = useState<string | null>(null)
+  const [initialQuery, setInitialQuery] = useState('')
+  const { client, showToast, questions, setQuestion } = useKb()
   const navigate = useStudioNavigate()
-  const { pathname, search } = useStudioLocation()
+  const { pathname, search: params } = useStudioLocation()
   const index = useDocIndex()
   const bases = useBases()
   const pods = usePods()
@@ -43,239 +70,163 @@ function Palette({ onClose }: { onClose: () => void }) {
   const actions = useKbActions()
   const theme = useTheme()
   const { podScope, setPodScope } = usePodScope()
-  const [raw, setRaw] = useState('')
-  const [active, setActive] = useState(0)
-  const [sections, setSections] = useState<{ query: string; hits: Awaited<ReturnType<typeof client.search>>['hits'] } | null>(null)
-  const dialog = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const restore = useRef<Element | null>(null)
-  const listId = useId()
-
-  useEffect(() => {
-    restore.current = document.activeElement
-    input.current?.focus()
-    return () => {
-      const el = restore.current
-      if (el instanceof HTMLElement && el.isConnected) el.focus()
-    }
-  }, [])
-
-  const parsed = useMemo(() => parseQuery(raw), [raw])
-  const text = parsed.text.trim()
-  const scope = parsed.pods.length > 0 ? null : podScope
-
-  useEffect(() => {
-    if (text.length < 2) return
-    let live = true
-    const abort = new AbortController()
-    const t = setTimeout(() => {
-      const intent = parsed.lane ?? 'both'
-      client
-        .search(
-          { query: text, intent, limit: 8, ...(parsed.pods.length ? { pods: parsed.pods } : scope ? { pods: [scope] } : {}), ...(parsed.types.length ? { types: parsed.types } : {}) },
-          { signal: abort.signal },
-        )
-        .then(
-          (r) => live && setSections({ query: raw, hits: r.hits }),
-          () => live && setSections({ query: raw, hits: [] }),
-        )
-    }, SECTION_DEBOUNCE_MS)
-    return () => {
-      live = false
-      clearTimeout(t)
-      abort.abort()
-    }
-  }, [client, raw, text, parsed, scope])
-
-  const view = parseStudioPath(pathname, search)
+  const [collection, setCollection] = useState('')
+  const [type, setType] = useState('*')
+  const view = parseStudioPath(pathname, params)
   const docUri = view.screen === 'doc' ? uriFromSegments(view.segments) : null
   const docRow = docUri && index.status === 'ready' ? index.data.byUri.get(docUri) : undefined
   const labels = bases.status === 'ready' ? podLabels(bases.data.bases) : new Map<string, string>()
-  const open = openCount(proposals.data)
-  const go = (path: string) => () => {
-    onClose()
-    navigate(path)
-  }
 
-  const items: Item[] = []
-  if (index.status === 'ready') {
-    for (const r of rankDocs(index.data.rows, parsed, { podScope: scope })) {
-      items.push({
-        id: `doc:${r.row.uri}`,
-        group: 'Documents',
-        kind: 'doc',
-        label: r.row.document.title,
-        hint: r.via ? <span className="ks-dim">“{r.via}”</span> : <span className="ks-mono ks-dim">{uriSegments(r.row.uri).slice(0, 2).join(' / ')}</span>,
-        run: go(`/doc/${uriSegments(r.row.uri).join('/')}`),
-      })
+  const go = (path: string) => () => navigate(path)
+  const testQuestion = (value: string) => () => {
+    setQuestion(value)
+    navigate('/retrieval')
+  }
+  const onSearch: FrameSearchProvider['onSearch'] = async (raw, area, signal) => {
+    const everywhere = area === 'everywhere'
+    const parsed = parseQuery(raw)
+    if (!parsed.pods.length && collection && collection !== '*') parsed.pods = [collection]
+    if (!parsed.types.length && type !== '*') parsed.types = [type]
+    const text = parsed.text.trim()
+    const scope = parsed.pods.length || everywhere || collection === '*' ? null : podScope
+    const items: FrameSearchResult[] = []
+    const needle = text.toLowerCase()
+    const add = (group: string, label: string, path: string, detail = '') => {
+      if ((label + ' ' + detail).toLowerCase().includes(needle)) items.push({ group, label, detail, id: group + path, onSelect: go(path) })
     }
-  }
-  if (text.length >= 2 && sections && sections.query === raw) {
-    for (const h of sections.hits) {
-      items.push({
-        id: `sec:${h.chunk_id}`,
-        group: 'Sections',
-        kind: 'section',
-        label: h.breadcrumb || h.title,
-        hint: <span className="ks-dim ks-palette__snippet">{h.snippet}</span>,
-        run: go(`/doc/${uriSegments(h.uri).join('/')}#${h.anchor}`),
-      })
-    }
-  }
-  const actionList: (Item | null)[] = [
-    { id: 'act:new', group: 'Actions', kind: 'action', label: 'New document', run: go('/new') },
-    docRow ? { id: 'act:graph', group: 'Actions', kind: 'action', label: 'Open in Graph', run: go(`/graph?focus=${encodeURIComponent(docRow.uri)}`) } : null,
-    docRow
-      ? {
-          id: 'act:copy',
-          group: 'Actions',
-          kind: 'action',
-          label: 'Copy pod:// URI',
-          hint: <span className="ks-mono ks-dim">{docRow.uri}</span>,
-          run: () => {
-            onClose()
-            void copyText(docRow.uri).then((ok) => showToast(ok ? 'Copied the pod:// URI.' : "Couldn't reach the clipboard."))
-          },
-        }
-      : null,
-    text ? { id: 'act:debug', group: 'Actions', kind: 'action', label: `Debug “${text}” in Retrieval`, run: go(`/retrieval?q=${encodeURIComponent(text)}`) } : null,
-    ...(bases.status === 'ready'
-      ? bases.data.bases
-          .filter((b) => b.slug !== podScope)
-          .map((b) => ({ id: `act:pod:${b.slug}`, group: 'Actions' as const, kind: 'action' as const, label: `Switch pod → ${labels.get(b.slug) ?? b.slug}`, run: () => (onClose(), setPodScope(b.slug)) }))
-      : []),
-    podScope ? { id: 'act:pod:all', group: 'Actions', kind: 'action', label: 'Switch pod → All pods', run: () => (onClose(), setPodScope(null)) } : null,
-    pods.status === 'ready' && pods.data.can_manage && live.status !== 'indexing'
-      ? {
-          id: 'act:reindex',
-          group: 'Actions',
-          kind: 'action',
-          label: 'Re-index',
-          run: () => {
-            onClose()
-            actions.reIndex(false).then(
-              () => showToast('Re-index finished.'),
-              () => showToast('Re-index failed.'),
-            )
-          },
-        }
-      : null,
-    theme.controlled ? null : { id: 'act:theme', group: 'Actions', kind: 'action', label: `Toggle theme → ${THEME_LABEL[nextThemePreference(theme.preference)]}`, run: () => (onClose(), theme.setPreference(nextThemePreference(theme.preference))) },
-    { id: 'act:proposals', group: 'Actions', kind: 'action', label: open === null ? 'Go to Proposals' : `Go to Proposals (${open.toLocaleString()} open)`, run: go('/proposals') },
-  ]
-  const needle = text.toLowerCase()
-  for (const a of actionList) {
-    if (!a) continue
-    if (needle && a.id !== 'act:debug' && !String(a.label).toLowerCase().includes(needle)) continue
-    items.push(a)
-  }
-  const capped = items.slice(0, 40)
-  const current = Math.min(active, Math.max(0, capped.length - 1))
-
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      onClose()
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setActive(capped.length ? (current + 1) % capped.length : 0)
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActive(capped.length ? (current - 1 + capped.length) % capped.length : 0)
-    } else if (e.key === 'Enter') {
-      const item = capped[current]
-      if (item && (e.target as HTMLElement).tagName === 'INPUT') {
-        e.preventDefault()
-        item.run()
-      }
-    } else if (e.key === 'Tab') {
-      const nodes = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])]
-      if (nodes.length === 0) return
-      const first = nodes[0] as HTMLElement
-      const last = nodes[nodes.length - 1] as HTMLElement
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault()
-        first.focus()
+    const matches = index.status === 'ready' ? rankDocs(index.data.rows, parsed, { podScope: scope }) : []
+    const subject = docRow ?? matches[0]?.row
+    if (everywhere) items.push({ id: 'scope', group: 'All accessible Knowledge collections', label: 'Open Library', detail: 'Search across other apps is unavailable.', onSelect: go('/library') })
+    if (index.status === 'ready') {
+      for (const { row } of matches) {
+        items.push({
+          id: row.uri,
+          group: 'Documents', icon: <FileText size={15} />,
+          label: row.document.title,
+          detail: (row.document.lane === 'law' ? 'Rule' : 'Evidence') + ' · ' + visibility(row.document, labels.get(podOf(row.uri)) ?? podOf(row.uri)),
+          hint: stateName(row.document.lifecycle),
+          onSelect: go('/doc/' + uriSegments(row.uri).join('/')),
+        })
       }
     }
+    const key = JSON.stringify({
+      query: text,
+      intent: parsed.lane ?? 'both',
+      limit: 8,
+      ...(parsed.pods.length ? { pods: parsed.pods } : scope ? { pods: [scope] } : {}),
+      ...(parsed.types.length ? { types: parsed.types } : {}),
+    })
+    const reply = text.length < 2 ? undefined : await new Promise<SearchReply | undefined>(resolve => {
+      const cancel = scheduleSearch(client, key, resolve)
+      signal.addEventListener('abort', () => { cancel(); resolve(undefined) }, { once: true })
+    })
+    const hits = reply?.hits
+    if (hits) {
+      for (const h of hits) {
+        const doc = index.data?.byUri.get(h.uri)?.document
+        items.push({
+          id: 'section:' + h.chunk_id,
+          group: 'Sections',
+          label: h.breadcrumb || h.title,
+          detail: visibility(doc, labels.get(podOf(h.uri)) ?? podOf(h.uri)) + ' · ' + h.snippet,
+          hint: stateName(doc?.lifecycle),
+          onSelect: go('/doc/' + uriSegments(h.uri).join('/') + '#' + h.anchor),
+        })
+      }
+    } else if (hits === null) {
+      items.push({ id: 'failed', group: 'Sections', icon: <TriangleAlert size={16} />, label: 'Document text could not load',
+        detail: 'Open Search tests to try again' + (reply?.failure && !reply.failure.startsWith("Couldn't reach") ? ' · ' + reply.failure : ''), onSelect: testQuestion(text) })
+    }
+    for (const group of knowledgeNav({ openProposals: null, docCount: null })) for (const page of group.items) add('Pages', page.label, page.href)
+    questions.forEach((question, i) => {
+      if (question.toLowerCase().includes(needle)) items.push({ group: 'Past questions', label: question, id: 'past-' + i, onSelect: testQuestion(question) })
+    })
+    for (const [slug, label] of labels) add('Collections', label, '/library?pod=' + encodeURIComponent(slug), slug)
+    for (const m of METRIC_DEFS) add('Health', m.label, '/health?queue=' + m.id, m.description)
+    if (needle)
+      for (const p of proposals.data?.proposals ?? []) {
+        const target = p.target_document_id ? index.data?.byId.get(p.target_document_id) : undefined
+        add(
+          'Proposals',
+          target?.document.title || p.title || 'New document',
+          '/proposals?id=' + encodeURIComponent(p.id),
+          classifyActor(p.proposed_by).name + ' · ' + p.rationale.split('pod://')[0]
+        )
+      }
+
+    const actionList = [
+      { id: 'act:new', label: 'New document', run: go('/new') },
+      { id: 'health', label: 'Check health', run: go('/health') },
+      { id: 'map', label: 'Open the map', run: go('/graph') },
+
+      subject ? { id: 'act:graph', label: `Show ${subject.document.title} on the map`, run: go(`/graph?focus=${encodeURIComponent(subject.uri)}`) } : null,
+      subject
+        ? {
+            id: 'act:copy',
+            label: 'Copy the agent address of ' + subject.document.title,
+
+            run: () => {
+              void copyText(subject.uri).then((ok) => showToast(ok ? 'Copied the agent address.' : "Couldn't reach the clipboard."))
+            },
+          }
+        : null,
+      text ? { id: 'act:debug', label: `Open “${text}” in Search tests`, run: testQuestion(text) } : null,
+      ...(bases.status === 'ready'
+        ? bases.data.bases
+            .filter((b) => b.slug !== podScope)
+            .map((b) => ({ id: `act:pod:${b.slug}`, label: `Switch collection → ${labels.get(b.slug) ?? b.slug}`, run: () => setPodScope(b.slug) }))
+        : []),
+      podScope ? { id: 'act:pod:all', label: 'Switch collection → All collections', run: () => setPodScope(null) } : null,
+      pods.status === 'ready' && pods.data.can_manage && live.status !== 'indexing'
+        ? {
+            id: 'act:reindex',
+            label: 'Re-index',
+            run: () => {
+              actions.reIndex(false).then(
+                () => showToast('Re-index finished.'),
+                () => showToast('Re-index failed.')
+              )
+            },
+          }
+        : null,
+      theme.controlled
+        ? null
+        : {
+            id: 'act:theme',
+            label: `Toggle theme → ${THEME_LABEL[nextThemePreference(theme.preference)]}`,
+            run: () => theme.setPreference(nextThemePreference(theme.preference)),
+          },
+    ]
+    for (const a of actionList) {
+      if (a && (!needle || ['act:debug','act:graph','act:copy','act:new'].includes(a.id) || a.label.toLowerCase().includes(needle)))
+        items.push({ id: a.id, label: a.label, group: 'Do', onSelect: a.run })
+    }
+    items.push({ id: 'filters', group: 'Do', label: 'Filter by collection and type', detail: [collection !== '*' && labels.get(collection), type !== '*' && type].filter(Boolean).join(' · '), onSelect: () => setFilters(raw) })
+    return raw.trim() ? items : items.filter(item => item.group === 'Do' || item.id === 'scope')
   }
-
-  const groups = (['Documents', 'Sections', 'Actions'] as const).map((g) => ({ g, rows: capped.map((item, i) => ({ item, i })).filter((x) => x.item.group === g) }))
-  const optionId = (i: number) => `${listId}-opt-${i}`
-
-  return (
-    <div className="ks-overlay ks-palette-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={dialog} className="ks-palette" role="dialog" aria-modal="true" aria-label="Search knowledge" data-testid="command-palette" onKeyDown={onKey}>
-        <div className="ks-palette__field">
-          <Search aria-hidden="true" size={16} className="ks-dim" />
-          <input
-            ref={input}
-            className="ks-palette__input"
-            type="text"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-activedescendant={capped.length ? optionId(current) : undefined}
-            aria-label="Search knowledge"
-            placeholder="Search documents, sections and actions…  pod:  type:  lane:"
-            value={raw}
-            onChange={(e) => {
-              setRaw(e.target.value)
-              setActive(0)
-            }}
-            data-testid="palette-input"
-          />
+  const open = () => document.querySelector<HTMLButtonElement>('button[aria-label="Search Knowledge"]')?.click()
+  const types = [...new Set(index.data?.rows.map(r => r.document.type))].sort()
+  const search: FrameSearchProvider = {
+    label: 'Search Knowledge', initialQuery, onSearch, onOpen: open,
+  }
+  const panel = filters === null ? null : (
+    <Dialog open onOpenChange={value => { if (!value) setFilters(null) }}>
+      <DialogContent className="ks-search">
+        <DialogTitle>Filter search</DialogTitle>
+        <DialogDescription>Search the collections you can access.</DialogDescription>
+        <div className="ks-search-filters">
+          <SelectField aria-label="Collection" value={collection || podScope || '*'} onValueChange={setCollection}
+            options={[{ value: '*', label: 'All collections' }, ...[...labels].map(([value, label]) => ({ value, label }))]} />
+          <SelectField aria-label="Document type" value={type} onValueChange={setType}
+            options={[{ value: '*', label: 'All types' }, ...types.map(value => ({ value, label: value.replaceAll('_', ' ') }))]} />
         </div>
-        {parsed.pills.length > 0 ? (
-          <div className="ks-palette__pills" aria-label="Filters">
-            {parsed.pills.map((p) => (
-              <span key={p.token} className="ks-pill" data-testid="palette-pill" data-kind={p.kind}>
-                <span className="ks-dim">{p.kind}</span> <span className="ks-mono">{p.value}</span>
-                <button type="button" aria-label={`Remove ${p.kind} filter ${p.value}`} onClick={() => setRaw(removeToken(raw, p.token))}>
-                  <X size={12} aria-hidden="true" />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <div className="ks-palette__results" id={listId} role="listbox" aria-label="Results">
-          {capped.length === 0 ? <p className="ks-dim ks-palette__empty">{index.status === 'loading' ? 'Loading the index…' : 'Type to search.'}</p> : null}
-          {groups.map(({ g, rows }) =>
-            rows.length === 0 ? null : (
-              <div key={g} role="group" aria-label={g} className="ks-palette__group">
-                <div className="ks-palette__group-title" aria-hidden="true">
-                  {g}
-                  {g === 'Sections' ? <span className="ks-dim"> · server</span> : null}
-                </div>
-                {rows.map(({ item, i }) => (
-                  <div
-                    key={item.id}
-                    id={optionId(i)}
-                    role="option"
-                    aria-selected={i === current}
-                    className="ks-palette__item"
-                    data-kind={item.kind}
-                    data-testid="palette-item"
-                    onMouseMove={() => i !== current && setActive(i)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={item.run}
-                  >
-                    {item.kind === 'action' ? <ArrowRight aria-hidden="true" size={14} className="ks-dim" /> : <FileText aria-hidden="true" size={14} className="ks-dim" />}
-                    <span className="ks-palette__label">{item.label}</span>
-                    {item.hint ? <span className="ks-palette__hint">{item.hint}</span> : null}
-                  </div>
-                ))}
-              </div>
-            ),
-          )}
-        </div>
-        <div className="ks-palette__foot ks-dim" aria-hidden="true">
-          ↑↓ Navigate · ↵ Open · Esc Close
-        </div>
-      </div>
-    </div>
+        <DialogFooter><Button onClick={() => {
+          setInitialQuery(filters.split(/\s+/).filter(word => !/^(pod|type):/i.test(word)).join(' '))
+          setFilters(null)
+          requestAnimationFrame(open)
+        }}>Search</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
+  return { search, panel }
 }

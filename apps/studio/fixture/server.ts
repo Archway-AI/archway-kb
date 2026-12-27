@@ -562,7 +562,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
       /^\/v1\/kb\/search$/,
       (_m, r) => {
         const input = parse(KbSearchInput, r.body)
-        const { hits } = search(index, input, SESSION)
+        const { hits } = search(index, input, SESSION, Date.now(), principalPods)
         return ok({ as_of: now(), hits: hits.map(({ stages: _s, ...h }) => h) })
       },
     ],
@@ -573,7 +573,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
         const input = parse(DebugSearchRequest, r.body)
         const lens = clampLens(input.lens ?? SESSION, SESSION)
         const asOf = input.as_of ? Date.parse(input.as_of) : Date.now()
-        return ok({ as_of: new Date(asOf).toISOString(), lens, ...search(index, input, lens, asOf) })
+        return ok({ as_of: new Date(asOf).toISOString(), lens, ...search(index, input, lens, asOf, principalPods) })
       },
     ],
     [
@@ -593,7 +593,7 @@ export function createFixtureHandler(fx: Fixture = generateFixture(), { operator
         for (const c of input.governs_contracts ?? []) {
           for (const doc of fx.docs) if (doc.meta.lifecycle === 'active' && doc.meta.governs_contracts.includes(c) && doc.chunks[0]) take(doc, doc.chunks[0], 'governs_contract')
         }
-        for (const hit of search(index, { query: input.task, intent: input.intent, limit: 50 }, SESSION).hits) {
+        for (const hit of search(index, { query: input.task, intent: input.intent, limit: 50 }, SESSION, Date.now(), principalPods).hits) {
           const doc = fx.byId.get(hit.document_id)
           const chunk = doc?.chunks.find((c) => c.chunk_id === hit.chunk_id)
           if (doc && chunk) take(doc, chunk, 'search')

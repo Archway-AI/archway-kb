@@ -105,6 +105,11 @@ describe('wikilink completion', () => {
     expect(openWikilink('See [[x|Label')).toBeNull()
   })
 
+  it('identifies a replaced link target before insertion', () => {
+    const options = wikilinkOptions(indexRows, 'Release Policy v1', { selfUri: 'pod://archway/law/policies/release-policy-v2.md' })
+    expect(options.find(o => o.title === 'Release Policy v1')).toMatchObject({ detail: 'Replaced' })
+  })
+
   it('ranks by title, alias and URI and never offers a link the pod boundary forbids', () => {
     const selfUri = 'pod://client-alpha/law/policies/release-policy.md'
     const out = wikilinkOptions(indexRows, 'release policy', { selfUri })
@@ -117,6 +122,15 @@ describe('wikilink completion', () => {
 })
 
 describe('frontmatter drawer', () => {
+  it('edits the owner and questions as a name and a YAML list without touching the body', () => {
+    const source = '---\nauthority: Operations\nanswers: [Where?, When?]\nextra: keep\n---\nBody\n'
+    expect(readDrawerFields(source)).toMatchObject({ values: { authority: 'Operations', answers: 'Where?\nWhen?' } })
+    const next = writeDrawerFields(source, { authority: 'Support', answers: 'Who?\nWhat?' })
+    expect(next).toContain('answers:\n  - Who?\n  - What?')
+    expect(next).toContain('authority: Support')
+    expect(next).toContain('extra: keep\n---\nBody\n')
+  })
+
   const text = '---\ntitle: Freeze\ntype: policy\nanswers: []\nedges:\n  - kind: cites\n    to: "[[pod://acme/law/x.md]]"\n---\n\n# Freeze\n\nBody.\n'
 
   it('reads the drawer keys and leaves others alone on write', () => {
@@ -133,7 +147,7 @@ describe('frontmatter drawer', () => {
   it('adds frontmatter to a page without one and refuses broken YAML', () => {
     expect(writeDrawerFields('# X\n', { title: 'X' })).toBe('---\ntitle: X\n---\n\n# X\n')
     const bad = '---\ntitle: [oops\n---\n\n# X\n'
-    expect(readDrawerFields(bad)).toEqual({ ok: false, reason: 'yaml' })
+    expect(readDrawerFields(bad)).toEqual({ ok: false, reason: 'yaml', line: expect.any(Number), message: expect.stringMatching(/\S/) })
     expect(writeDrawerFields(bad, { title: 'Y' })).toBe(bad)
   })
 })

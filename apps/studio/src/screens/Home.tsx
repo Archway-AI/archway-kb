@@ -1,39 +1,28 @@
 'use client'
 
+import { DataTable, Steps } from '@archwayai/ui/ui'
 import { useMemo, useState } from 'react'
-import { BookOpen, ClipboardList, FileText, Gavel, NotebookPen, ScrollText, Ticket, Wrench } from 'lucide-react'
-import { LifecycleChip } from '../components/Chips.tsx'
-import { ErrorState } from '../components/States.tsx'
-import { StudioLink, useBases, useDocIndex, useLiveStatus, useProposals, type DocIndex } from '../kb/context.tsx'
-import { burstLabel, collapseBursts } from '../kb/bursts.ts'
+import { ErrorState, IndexLoading, SlowRead } from '../components/States.tsx'
+import { StudioLink, useBases, useDocIndex, useLiveStatus, usePodScope, useProposals, type DocIndex } from '../kb/context.tsx'
+import { collapseBursts } from '../kb/bursts.ts'
 import { HOME_METRIC_IDS, metricCounts, metricDef } from '../kb/metrics.ts'
 import { podOf, uriSegments } from '../kb/paths.ts'
-import { podLabel } from '../kb/pods.ts'
+import { podLabel, podLabels } from '../kb/pods.ts'
 import { openCount } from '../kb/proposal-pages.ts'
+import { calendarDate } from '../components/DateField.tsx'
 import { relativeTime } from '../kb/time.ts'
 import './home.css'
 
+const queuePath = (queue: string, pod: string | null) =>
+  '/health?queue=' + queue + (pod ? '&pod=' + encodeURIComponent(pod) : '')
+
 const docPath = (uri: string) => `/doc/${uriSegments(uri).join('/')}`
 
-const TYPE_ICON: Record<string, typeof FileText> = {
-  policy: Gavel,
-  runbook: Wrench,
-  decision: ScrollText,
-  spec: ClipboardList,
-  meeting: NotebookPen,
-  ticket: Ticket,
-  report: BookOpen,
-}
-
 export function TypeTile({ type, count }: { type: string; count: number }) {
-  const Icon = TYPE_ICON[type] ?? FileText
   return (
     <StudioLink href={`/library?type=${encodeURIComponent(type)}`} className="ks-typetile" data-testid="type-tile" data-type={type}>
-      <span className="ks-typetile__icon" aria-hidden="true">
-        <Icon size={16} />
-      </span>
       <span className="ks-typetile__label">{type}</span>
-      <span className="ks-typetile__count">{count.toLocaleString()}</span>
+      <span className="ks-typetile__count">· {count.toLocaleString()}</span>
     </StudioLink>
   )
 }
@@ -42,16 +31,10 @@ export function TypeTile({ type, count }: { type: string; count: number }) {
 export function Day0Cta() {
   return (
     <div className="ks-day0" data-testid="day0">
-      <strong>No knowledge yet.</strong>
-      <span className="ks-muted">Five steps take this hub from empty to an agent that recalls it:</span>
-      <ol className="ks-day0__steps">
-        <li>Start: attach a Markdown or Obsidian folder, or create a pod</li>
-        <li>Index it</li>
-        <li>Connect an agent</li>
-        <li>Run a first recall check</li>
-      </ol>
+      <div><strong>No knowledge yet</strong><p>Start with a folder on your Knowledge server.</p></div>
+      <Steps current={1} items={['Start', 'Index', 'Connect an agent', 'First question', 'Done']} />
       <StudioLink href="/pods/setup" className="ks-btn ks-btn--primary" data-testid="day0-setup-link">
-        Open the Day-0 setup guide
+        Set up Knowledge
       </StudioLink>
     </div>
   )
@@ -67,121 +50,142 @@ export function HomeScreen() {
   const podCount = bases.status === 'ready' ? bases.data.bases.length : null
   const lastChange = useMemo(() => (data && data.rows.length ? data.rows.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), '') : null), [data])
 
+  const { podScope } = usePodScope()
+  const scopeMissing = podScope && data?.rows.length && !data.rows.some(row => podOf(row.uri) === podScope)
+  const rows = useMemo(() => {
+    if (!data) return null
+    return podScope && !scopeMissing ? data.rows.filter(row => podOf(row.uri) === podScope) : data.rows
+  }, [data, podScope, scopeMissing])
+  const counts = useMemo(() => metricCounts(rows, now), [rows, now])
+  const brokenNames = rows && metricDef('broken-links').rows(rows, now)?.slice(0, 2).map(row => row.document.title)
+  const oldest = proposals.data?.proposals.filter(p => p.status === 'open').map(p => p.created_at).sort()[0]
   const dek =
     data && podCount !== null ? (
       <>
-        <span data-metric>{data.rows.length.toLocaleString()}</span> documents across <span data-metric>{podCount.toLocaleString()}</span> pod{podCount === 1 ? '' : 's'} ·{' '}
+        <span data-metric>{data.rows.length.toLocaleString()}</span> documents across <span data-metric>{podCount.toLocaleString()}</span> collection
+        {podCount === 1 ? '' : 's'} ·{' '}
         {lastIndexedAt !== null ? `indexed ${relativeTime(lastIndexedAt, now)}` : lastChange ? `last change ${relativeTime(lastChange, now)}` : 'not indexed yet'}
       </>
-    ) : (
-      <span className="ks-skeleton" aria-label="Loading">—</span>
-    )
+    ) : null
 
   return (
     <div className="ks-page ks-home">
-      <header className="ks-home__intro" data-ds-surface="docs">
-        <p className="ks-eyebrow">Knowledge</p>
-        <h1 className="ks-display">Knowledge</h1>
-        <p className="ks-home__dek" data-testid="home-dek">
-          {dek}
-        </p>
-      </header>
-
-      {index.status === 'error' ? <ErrorState error={index.error} onRetry={index.reload} /> : null}
-
-      <Attention data={data} open={openCount(proposals.data)} />
-
+      <h1 className="ks-page__title">Home</h1>
+      {[proposals, index, bases].some(read => read.status === 'loading') &&
+        <SlowRead onRetry={() => {
+          for (const read of [proposals, index, bases]) if (read.status === 'loading') read.reload()
+        }} />}
+      {proposals.status === 'error' && <ErrorState error={proposals.error} onRetry={proposals.reload} />}
+      {!!scopeMissing && <p role="status">No indexed documents in this collection. Health counts cover all collections.</p>}
+      <Attention
+        loadingIndex={index.status === 'loading'}
+        loadingProposals={proposals.status === 'loading'}
+        oldest={oldest}
+        names={brokenNames}
+        broken={counts.get('broken-links') ?? null}
+        open={openCount(proposals.data)}
+        partial={!!proposals.data?.nextCursor}
+      />
+      {index.status === 'error' && <ErrorState title="Could not load recent changes or link counts" error={index.error} onRetry={index.reload} />}
       <section className="ks-home__section" aria-labelledby="ks-home-pods">
-        <h2 id="ks-home-pods" className="ks-home__section-title" data-ds-surface="docs">
-          Your pods
+        <h2 id="ks-home-pods" className="ks-home__section-title">
+          Collections
         </h2>
         {bases.status === 'error' ? <ErrorState error={bases.error} onRetry={bases.reload} /> : null}
-        {bases.status === 'loading' ? <p className="ks-dim">—</p> : null}
-        {bases.status === 'ready' && (bases.data.bases.length === 0 || (data && data.rows.length === 0)) ? (
-          <Day0Cta />
-        ) : null}
+        {bases.status === 'loading' ? <IndexLoading label="Loading documents" /> : null}
+        {bases.status === 'ready' && (bases.data.bases.length === 0 || (data && data.rows.length === 0)) ? <Day0Cta /> : null}
         {bases.status === 'ready' && bases.data.bases.length > 0 && !(data && data.rows.length === 0) ? (
           <div className="ks-podgrid">
             {bases.data.bases.map((b) => {
               const rows = data?.rows.filter((r) => podOf(r.uri) === b.slug)
-              const law = rows?.filter((r) => r.document.lane === 'law').length
-              const evidence = rows?.filter((r) => r.document.lane === 'evidence').length
+              const pending = '—'
               return (
                 <StudioLink key={b.id} href={`/library?pod=${encodeURIComponent(b.slug)}`} className="ks-podcell" data-testid="pod-card" data-kind={b.kind}>
-                  <span className="ks-eyebrow ks-eyebrow--quiet">{b.kind}</span>
-                  <span className="ks-podcell__title">{podLabel(b)}</span>
-                  {b.description ? <span className="ks-podcell__desc">{b.description}</span> : null}
-                  <span className="ks-podcell__counts">
-                    <span className="ks-podcell__count" data-metric>
-                      {(rows?.length ?? b.document_count).toLocaleString()}
-                    </span>{' '}
-                    <span className="ks-dim">docs</span>
-                    <span className="ks-dim">
-                      {' '}
-                      · {law === undefined ? '—' : law.toLocaleString()} law · {evidence === undefined ? '—' : evidence.toLocaleString()} evidence
-                    </span>
-                  </span>
+                  <strong className="ks-podcell__title">{podLabel(b)}</strong>
+                  <span className="ks-podcell__desc">{b.description || b.kind}</span>
+                  {index.status === 'loading' ? <span className="ks-podcell__counts">Documents loading…</span> : <span className="ks-podcell__counts">
+                    <strong>{(rows?.length ?? b.document_count).toLocaleString()} documents</strong>
+                    {' · '}Rules {rows?.filter((r) => r.document.lane === 'law').length.toLocaleString() ?? pending}
+                    {' · '}Evidence {rows?.filter((r) => r.document.lane === 'evidence').length.toLocaleString() ?? pending}
+                  </span>}
                 </StudioLink>
               )
             })}
           </div>
         ) : null}
+        {dek && data?.rows.length !== 0 && index.status !== 'error' && bases.status !== 'error' && (
+          <p className="ks-home__dek" data-testid="home-dek">{dek}</p>
+        )}
       </section>
 
-      <Health data={data} now={now} />
-      <Recent data={data} now={now} />
-      <Types data={data} />
+      {data?.rows.length !== 0 && <Health loading={index.status === 'loading'} counts={counts} />}
+
+      {index.status !== 'error' && <Recent data={data} now={now} />}
+      {index.status !== 'error' && data?.rows.length !== 0 && <Types data={data} />}
     </div>
   )
 }
 
-function Attention({ data, open }: { data: DocIndex | null; open: number | null }) {
-  const broken = data ? data.rows.filter((r) => r.broken_links > 0).length : 0
+function Attention({ broken, open, partial, oldest, names, loadingProposals, loadingIndex }: {
+  loadingIndex: boolean
+  loadingProposals: boolean
+  oldest: string | undefined
+  names: string[] | null | undefined
+  partial: boolean; broken: number | null; open: number | null }) {
+  const { podScope } = usePodScope()
   const items = [
-    open ? { href: '/proposals', text: `${open.toLocaleString()} open proposal${open === 1 ? '' : 's'} waiting for a decision`, testId: 'attention-proposals' } : null,
-    broken ? { href: '/health?queue=broken-links', text: `${broken.toLocaleString()} document${broken === 1 ? '' : 's'} with broken links`, testId: 'attention-broken' } : null,
+    open || partial
+      ? {
+          href: '/proposals',
+          text: `${partial && !open ? 'Check for more proposals' : `${open?.toLocaleString()}${partial ? '+' : ''} change${open === 1 && !partial ? ' waits' : 's wait'} for your answer`}`,
+          detail: oldest ? `${partial ? 'Oldest shown' : 'Oldest'} from ${calendarDate(oldest)}` : null,
+          testId: 'attention-proposals',
+        }
+      : null,
+    broken
+      ? {
+          href: queuePath('broken-links', podScope),
+          text: `${broken.toLocaleString()} document${broken === 1 ? ' has a broken link' : 's have broken links'}`,
+          detail: names?.join(', '),
+          testId: 'attention-broken',
+        }
+      : null,
   ].filter((x) => x !== null)
-  if (items.length === 0) return null
+  if (!items.length && !loadingProposals && !loadingIndex) return null
   return (
-    <section className="ks-attention" data-ds-surface="app" aria-label="Needs attention">
+    <section className="ks-attention" data-loading-index={loadingIndex || undefined} data-ds-surface="app" aria-label="Needs attention">
+      <h2>Needs you</h2>
+      {loadingProposals && <div className="ks-review-row" aria-hidden><span className="ks-types-loading" /></div>}
       {items.slice(0, 2).map((i) => (
-        <StudioLink key={i.href} href={i.href} className="ks-attention__item" data-testid={i.testId}>
-          <span className="ks-attention__dot" aria-hidden="true" />
-          {i.text}
-          <span className="ks-dim" aria-hidden="true">
-            →
-          </span>
-        </StudioLink>
+        <div className="ks-review-row" key={i.href}>
+          <span><strong>{i.text}</strong>{i.detail && <small className="block ks-muted">{i.detail}</small>}</span>
+          <StudioLink href={i.href} className="ks-btn" data-testid={i.testId}>
+            {i.href === '/proposals' ? 'Review' : 'See them'}
+          </StudioLink>
+        </div>
       ))}
     </section>
   )
 }
 
-function Health({ data, now }: { data: DocIndex | null; now: number }) {
-  const counts = useMemo(() => metricCounts(data?.rows ?? null, now), [data, now])
+function Health({ counts, loading }: { loading: boolean; counts: ReturnType<typeof metricCounts> }) {
+  const { podScope } = usePodScope()
   return (
     <section className="ks-home__section" aria-labelledby="ks-home-health">
-      <h2 id="ks-home-health" className="ks-home__section-title" data-ds-surface="docs">
+      <h2 id="ks-home-health" className="ks-home__section-title">
         Knowledge health
       </h2>
-      <div className="ks-tiles">
-        {HOME_METRIC_IDS.map((id) => {
-          const m = metricDef(id)
-          const n = counts.get(id) ?? null
-          return (
-            <div key={id} className="ks-tile" data-testid={`health-tile-${id}`}>
-              <StudioLink href={`/health?queue=${id}`} className="ks-tile__link">
-                <span className="ks-tile__label">{m.label}</span>
-                <span className="ks-tile__value" data-metric data-count={n ?? ''}>
-                  {n === null ? '—' : n.toLocaleString()}
-                </span>
-              </StudioLink>
-              <details className="ks-tile__info">
-                <summary aria-label={`What ${m.label} means`}>ⓘ</summary>
-                <p>{m.description}</p>
-              </details>
-            </div>
-          )
+      <div className="ks-home-metrics">
+        {HOME_METRIC_IDS.map(id => {
+          const metric = metricDef(id)
+          const label = id === 'zombie-active' ? 'Replaced but still active'
+            : id === 'overdue-runbooks' ? 'Runbooks past end date' : metric.label
+          const value = loading ? <span className="ks-pending">···</span> : counts.get(id) ?? '—'
+          return <StudioLink key={id} title={metric.description} aria-label={`${label} · ${value}`}
+            data-testid={'health-tile-' + id} href={queuePath(id, podScope)}>
+            <span className="ks-muted">{label}</span>
+            <strong>{value}</strong>
+          </StudioLink>
         })}
       </div>
     </section>
@@ -189,46 +193,56 @@ function Health({ data, now }: { data: DocIndex | null; now: number }) {
 }
 
 function Recent({ data, now }: { data: DocIndex | null; now: number }) {
+  const bases = useBases()
+  const labels = podLabels(bases.data?.bases ?? [])
   const entries = useMemo(() => {
     if (!data) return null
     const recent = [...data.rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 160)
     return collapseBursts(recent).slice(0, 8)
   }, [data])
   return (
-    <section className="ks-home__section" aria-labelledby="ks-home-recent">
-      <h2 id="ks-home-recent" className="ks-home__section-title" data-ds-surface="docs">
-        Changed recently
-      </h2>
-      {entries === null ? <p className="ks-dim">—</p> : null}
-      {entries ? (
-        <ul className="ks-changes">
-          {entries.map((e) =>
-            e.kind === 'single' ? (
-              <li key={e.row.uri} className="ks-change">
-                <StudioLink href={docPath(e.row.uri)}>{e.row.document.title}</StudioLink>
-                <LifecycleChip lifecycle={e.row.document.lifecycle} />
-                <span className="ks-dim ks-change__when">{relativeTime(e.row.updated_at, now)}</span>
-              </li>
+    <section className="ks-home__section" aria-label="Changed recently">
+      {entries === null ? (
+        <div className="ks-recent-loading">
+          <div aria-hidden><span>Changed recently</span><span>Collection</span><span>Kind</span><span>Changed</span></div>
+          <IndexLoading label="Loading recent changes" rows={4} />
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="ks-table-wrap">
+          <table className="ks-table ks-recent-empty" aria-label="Changed recently">
+            <thead><tr><th>Changed recently</th><th>Collection</th><th>Kind</th><th>Changed</th></tr></thead>
+            <tbody><tr><td colSpan={4}>Recent changes appear here after you index documents.</td></tr></tbody>
+          </table>
+        </div>
+      ) : (
+        <>
+        <div className="ks-recent-phone" aria-hidden>Changed recently</div>
+        <DataTable
+          label="Changed recently"
+          rows={entries}
+          rowId={(e) => e.kind === 'single' ? e.row.uri : e.at}
+          columns={[
+            { id: 'title', label: 'Changed recently', phone: 'primary', cell: (e) => e.kind === 'single' ? (
+              <><StudioLink title={e.row.document.title} href={docPath(e.row.uri)}>{e.row.document.title}</StudioLink>{e.row.document.tldr && <small className="block ks-muted">{e.row.document.tldr}</small>}</>
             ) : (
-              <li key={`burst:${e.at}:${e.rows[0]?.uri}`} className="ks-change ks-change--burst">
-                <details data-testid="burst">
-                  <summary>
-                    <span>{burstLabel(e)}</span>
-                    <span className="ks-dim ks-change__when">{relativeTime(e.at, now)}</span>
-                  </summary>
-                  <ul>
-                    {e.rows.map((r) => (
-                      <li key={r.uri}>
-                        <StudioLink href={docPath(r.uri)}>{r.document.title}</StudioLink>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            ),
-          )}
-        </ul>
-      ) : null}
+              <details data-testid="burst"><summary>{e.rows.length.toLocaleString()} documents changed together<small className="block ks-dim">See group</small></summary>
+                <ul>
+                  {e.rows.map((r) => (
+                    <li key={r.uri}>
+                      <StudioLink title={r.document.title} href={docPath(r.uri)}>{r.document.title}</StudioLink>{r.document.tldr && <small className="block ks-muted">{r.document.tldr}</small>}
+                      {' · '}{labels.get(podOf(r.uri)) ?? podOf(r.uri)} · {r.document.lane === 'law' ? 'Rule' : 'Evidence'}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) },
+            { id: 'collection', label: 'Collection', phone: 'secondary', cell: (e) => e.kind === 'single' ? labels.get(podOf(e.row.uri)) ?? podOf(e.row.uri) : null },
+            { id: 'kind', label: 'Kind', cell: (e) => e.kind === 'burst' ? null : e.row.document.lane === 'law' ? 'Rule' : 'Evidence' },
+            { id: 'changed', label: 'Changed', phone: 'value', cell: (e) => relativeTime(e.kind === 'single' ? e.row.updated_at : e.at, now) },
+          ]}
+        />
+        </>
+      )}
     </section>
   )
 }
@@ -242,10 +256,10 @@ function Types({ data }: { data: DocIndex | null }) {
   }, [data])
   return (
     <section className="ks-home__section" aria-labelledby="ks-home-types">
-      <h2 id="ks-home-types" className="ks-home__section-title" data-ds-surface="docs">
+      <h2 id="ks-home-types" className="ks-home__section-title">
         Browse by type
       </h2>
-      {types === null ? <p className="ks-dim">—</p> : null}
+      {types === null && <div className="ks-types-loading" aria-label="Loading types" />}
       {types ? (
         <div className="ks-typegrid">
           {types.map(([t, n]) => (

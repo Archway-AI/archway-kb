@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createKbClient } from '../src/kb/client.ts'
 import {
+  collectionGroups,
   ALL_EDGE_KINDS,
   POD_COLOR_VARS,
   SETTLE_THRESHOLD,
@@ -91,13 +92,22 @@ describe('pod colors', () => {
     const one = assignPodColors(['globex', 'acme', 'northstar-cdp', 'acme'])
     const two = assignPodColors(['northstar-cdp', 'globex', 'acme'])
     expect([...one]).toEqual([...two])
-    expect(one.get('acme')).toBe('--ks-pod-1')
-    expect(new Set(one.values()).size).toBe(3)
+    expect(one.get('acme')).toBe('--ds-foreground')
+    const groups = collectionGroups(
+      [node('acme', 'one'), node('globex', 'two'), node('acme', 'three')],
+      (slug) => (slug === 'acme' ? 'Policies' : 'Operations'),
+      'acme'
+    )
+    expect(groups).toEqual([
+      { name: 'Policies', indices: [0, 2], dimmed: false },
+      { name: 'Operations', indices: [1], dimmed: true },
+    ])
+    expect(one.size).toBe(3)
   })
 
-  it('only uses --ks-pod-* tokens and cycles past the palette', () => {
+  it('only uses shared tokens and cycles past the palette', () => {
     const many = assignPodColors(Array.from({ length: POD_COLOR_VARS.length + 2 }, (_, i) => `pod-${String(i).padStart(2, '0')}`))
-    expect([...many.values()].every((v) => v.startsWith('--ks-pod-'))).toBe(true)
+    expect([...many.values()].every((v) => v.startsWith('--ds-'))).toBe(true)
     expect(many.get('pod-00')).toBe(many.get(`pod-${String(POD_COLOR_VARS.length).padStart(2, '0')}`))
   })
 })

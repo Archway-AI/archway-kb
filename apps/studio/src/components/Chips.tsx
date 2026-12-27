@@ -1,3 +1,4 @@
+import { Badge } from '@archwayai/ui/ui'
 import type { ReactNode } from 'react'
 import { Lock } from 'lucide-react'
 
@@ -5,10 +6,10 @@ export type ChipTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' |
 
 export function Chip({ label, value, tone = 'neutral', title }: { label?: string; value: ReactNode; tone?: ChipTone; title?: string }) {
   return (
-    <span className="ks-chip" data-tone={tone} title={title}>
-      {label ? <span className="ks-chip__label">{label}</span> : null}
-      <span className="ks-chip__value">{value}</span>
-    </span>
+    <Badge tone={tone === 'danger' ? 'bad' : tone === 'warning' ? 'warn' : tone === 'success' ? 'ok' : tone} title={title}>
+      {label && <span>{label} </span>}
+      {value}
+    </Badge>
   )
 }
 
@@ -25,11 +26,10 @@ const LIFECYCLE_DOT: Record<string, DotTone> = {
 /** Lifecycle as a 6px dot and plain text: status reads at a glance without a filled pill. */
 export function LifecycleChip({ lifecycle, withLabel = false }: { lifecycle: string; withLabel?: boolean }) {
   return (
-    <span className="ks-status" data-dot={LIFECYCLE_DOT[lifecycle] ?? 'muted'} data-lifecycle={lifecycle}>
-      <span className="ks-status__dot" aria-hidden="true" />
+    <Badge data-dot={LIFECYCLE_DOT[lifecycle] ?? 'muted'} data-lifecycle={lifecycle} tone={lifecycle === 'active' ? 'ok' : lifecycle === 'superseded' ? 'warn' : 'idle'}>
       {withLabel ? <span className="ks-visually-hidden">lifecycle: </span> : null}
-      <span className="ks-status__text">{lifecycle}</span>
-    </span>
+      {lifecycle === 'superseded' ? 'Replaced' : lifecycle.charAt(0).toUpperCase() + lifecycle.slice(1)}
+    </Badge>
   )
 }
 
@@ -42,7 +42,7 @@ export function LockChip({ clearance }: { clearance: string }) {
   return (
     <span className="ks-lock" data-clearance={clearance} title="Sensitivity (archway.kb.v1 clearance)">
       <Lock aria-hidden="true" className="ks-lock__icon" size={12} strokeWidth={2} />
-      <span>{clearance}</span>
+      <span>{clearance.charAt(0).toUpperCase() + clearance.slice(1)}</span>
     </span>
   )
 }
@@ -52,7 +52,7 @@ export function ReadOnlyChip() {
   return (
     <span className="ks-lock" data-testid="read-only" title="Proposals and renames that would write here are refused">
       <Lock aria-hidden="true" className="ks-lock__icon" size={12} strokeWidth={2} />
-      <span>read-only</span>
+      <span>Read only</span>
     </span>
   )
 }

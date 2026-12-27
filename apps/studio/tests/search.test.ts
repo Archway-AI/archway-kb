@@ -59,3 +59,17 @@ describe('default retrieval stack', () => {
     expect(hits.every((h) => h.lane === 'law')).toBe(true)
   })
 })
+
+it('counts one exclusion per lexical section among the first 200, including repeated documents', () => {
+  const item = index.items[0]!
+  const lens = { ...LENS_PRESETS[0].lens, scopes: [] }
+  const query = [...item.tf.keys()][0]!
+  const { filtered } = search({ ...index, df: new Map([[query, 205]]), items: Array(205).fill(item) }, { query, intent: 'both', limit: 5 }, lens)
+  expect(Object.values(filtered).reduce((sum, count) => sum + count, 0)).toBe(200)
+})
+
+it('excludes other collections before counting or ranking even when requested', () => {
+  const result = search(index, { query: 'release policy', intent: 'both', limit: 50, pods: ['client-alpha'] }, LENS_PRESETS[0].lens, Date.now(), ['client-beta'])
+  expect(result.filtered).toEqual({ clearance: 0, scope: 0, lifecycle: 0, validity: 0 })
+  expect(result.hits).toEqual([])
+})

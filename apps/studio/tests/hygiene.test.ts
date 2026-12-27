@@ -20,8 +20,15 @@ const row = (patch: Partial<Omit<KbDocIndexRow, 'document'>> & { document?: Part
 const inQueue = (id: string, r: KbDocIndexRow) => hygieneQueue(id).match(r, NOW)
 
 describe('hygiene queues', () => {
-  it('ships exactly the six saved tabs', () => {
-    expect(HYGIENE_QUEUES.map((q) => q.label)).toEqual(['Zombie Active', 'Append-Log Bloat', 'Draft & Proposed', 'Broken Links', 'Missing tldr / answers', 'Overdue Runbooks'])
+  it('separates missing summaries and long drafts from broader checks', () => {
+    expect(inQueue('no-summary', row({ document: { tldr: ' ' } }))).toBe(true)
+    expect(inQueue('no-summary', row({ document: { answers: [] } }))).toBe(false)
+    expect(inQueue('long-drafts', row({ size_bytes: 16000, document: { lifecycle: 'draft' } }))).toBe(true)
+    expect(inQueue('long-drafts', row({ size_bytes: 16000 }))).toBe(false)
+  })
+
+  it('keeps the broader checks available', () => {
+    expect(HYGIENE_QUEUES.map((q) => q.label)).toEqual(['Says it is replaced, but still active', 'Too long', 'Drafts and proposals', 'Broken links', 'No summary or questions', 'Past its end date', 'No summary', 'Long drafts'])
   })
 
   it('a clean active document is in no queue', () => {
@@ -53,7 +60,7 @@ describe('hygiene queues', () => {
   })
 
   it('defines unnormalized_edges as the Rust analyzer does: frontmatter edges not in canonical form', () => {
-    expect(hygieneQueue('broken-links').description).toMatch(/frontmatter `edges:`/)
+    expect(hygieneQueue('broken-links').description).toMatch(/links in the document details with the wrong format/)
     expect(hygieneQueue('broken-links').description).not.toMatch(/bare path/)
     const loose = (source: string) => {
       const front = parse(splitFrontmatter(source).frontmatter ?? '') as { edges?: Array<{ to: string }> } | null

@@ -119,8 +119,8 @@ describe('neighbourhood', () => {
     expectClean(m)
     expect(m.nodes[0]?.kind).toBe('focus')
     const verbs = m.captions.map((c) => c.text)
-    expect(verbs).toContain('← governs')
-    expect(verbs).toContain('related →')
+    expect(verbs).toContain('Governs this')
+    expect(verbs).toContain('This links to it')
     expect(m.listModel.kind).toBe('neighbourhood')
   })
 
@@ -131,7 +131,7 @@ describe('neighbourhood', () => {
     expect(m.overflow.length).toBeGreaterThan(0)
     expect(m.nodes.some((n) => n.kind === 'more' && n.expand)).toBe(true)
     // At most four verb lanes per side.
-    for (const side of ['←', '→']) expect(m.captions.filter((c) => c.text.includes(side)).length).toBeLessThanOrEqual(4)
+    for (const side of ['in', 'out']) expect(m.captions.filter((c) => c.key.startsWith('cap:' + side + ':')).length).toBeLessThanOrEqual(4)
     // The List twin keeps every neighbour.
     const listed = m.listModel.kind === 'neighbourhood' ? m.listModel.groups.reduce((s, g) => s + g.rows.length, 0) : 0
     expect(listed).toBe(new Set(big.edges.filter((e) => e.src_uri === hub.uri || e.dst_uri === hub.uri).map((e) => `${e.src_uri === hub.uri ? 'out' : 'in'}:${e.kind}:${e.src_uri === hub.uri ? e.dst_uri : e.src_uri}`)).size)
@@ -178,6 +178,7 @@ describe('impact', () => {
   it('follows inbound governs, cites and evidence on the fixture', () => {
     const m = impactView({ focus: fxByUri.get(V2) as GNode, byUri: fxByUri, edges: fx.edges, depth: 2 })
     expectClean(m)
+    if (m.listModel.kind === 'impact') expect(m.listModel.rows.find(r => r.depth === 1)?.parent?.uri).toBe(V2)
     const uris = m.listModel.kind === 'impact' ? m.listModel.rows.map((r) => r.ref?.uri) : []
     expect(uris).toContain('pod://archway/law/runbooks/deploy-checklist.md')
     expect(uris).toContain('pod://archway/law/decisions/adr-release-freeze.md')
@@ -188,11 +189,24 @@ describe('impact', () => {
 describe('lineage', () => {
   const doc = (id: string, over: Partial<LineageDoc>): LineageDoc => ({ id, uri: `pod://archway/law/${id}.md`, title: id.toUpperCase(), supersedes: null, superseded_by: null, valid_from: null, lifecycle: 'active', ...over })
 
+  it('dates replacements by their end and active versions by their start', () => {
+    const start = '2026-04-02T00:00:00Z'
+    const end = '2026-07-06T00:00:00Z'
+    const old = doc('old', { lifecycle: 'superseded', valid_from: start, valid_until: end, superseded_by: 'new' })
+    const current = doc('new', { supersedes: 'old', valid_from: end })
+    const chain = new Map([['old', old], ['new', current]])
+    expect(lineageView('old', chain).nodes.map(node => node.subtitle)).toEqual(['Replaced 6 Jul 2026', 'In force since 6 Jul 2026'])
+    chain.set('old', { ...old, valid_until: null })
+    expect(lineageView('new', chain).nodes[0]?.subtitle).toBe('Replaced')
+  })
+
   it('orders the fixture chain oldest first', () => {
     const byId = new Map(fixture.docs.map((d) => [d.meta.id, { id: d.meta.id, uri: d.uri, title: d.meta.title, supersedes: d.meta.supersedes, superseded_by: d.meta.superseded_by, valid_from: d.meta.valid_from, lifecycle: d.meta.lifecycle }]))
     const v2 = fixture.byUri.get(V2)?.meta.id as string
     const m = lineageView(v2, byId)
     expectClean(m)
+    expect(m.edges[0]).toMatchObject({ from: m.nodes[0]?.key, to: m.nodes[1]?.key, sentence: 'Release Policy v1 is replaced by Release Policy v2.' })
+    expect(m.captions[0]?.text).toBe('replaced by')
     expect(m.listModel.kind === 'lineage' && m.listModel.rows.map((r) => r.ref.title)).toEqual(['Release Policy v1', 'Release Policy v2'])
   })
 
@@ -236,7 +250,7 @@ describe('path', () => {
     expect([...lengths].sort((x, y) => x - y)).toEqual(lengths)
     const m = pathView({ from, to, byUri: big.byUri, edges: big.edges })
     expectClean(m)
-    expect(m.captions.some((c) => c.text.includes('→') || c.text.includes('←'))).toBe(true)
+    expect(m.captions.some((c) => c.text.includes('this') || c.text.includes('This'))).toBe(true)
   })
 
   it('finds the fixture route through a shared neighbour and shows the verbs', () => {
@@ -254,7 +268,7 @@ describe('path', () => {
 })
 
 describe('overview', () => {
-  it('aggregates pods and types into a collision-free arc diagram and matrix', () => {
+  it('aggregates pods and types into a collision-free box diagram and matrix', () => {
     for (const group of ['pods', 'types'] as const) {
       for (const g of [big, fx]) {
         const m = overviewView({ nodes: g.nodes, edges: g.edges, group })

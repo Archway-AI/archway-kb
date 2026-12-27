@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { generateFixture } from '../fixture/generate.ts'
 import { createFixtureHandler } from '../fixture/server.ts'
 import { createKbClient } from '../src/kb/client.ts'
@@ -29,15 +29,29 @@ const fresh = (operator = true) => {
   }
   return { client: createKbClient('', recording), calls }
 }
+// Radix mounts the options in a portal only after opening. Inspect the choices passed to it.
+vi.mock('@archwayai/ui/ui', async (load) => ({
+  ...(await load<typeof import('@archwayai/ui/ui')>()),
+  DialogContent: ({ children }: { children: React.ReactNode }) => children,
+  DialogTitle: 'h2',
+  DialogDescription: 'p',
+  SelectField: ({ options }: import('@archwayai/ui/ui').SelectFieldProps) =>
+    createElement(
+      'select',
+      {},
+      options.map((o) => createElement('option', { value: o.value, key: o.value }, o.label))
+    ),
+}))
 const uriOf = (id: string) => fx.byId.get(id)?.uri
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el)
 
 describe('proposal list', () => {
   it('counts every status tab and filters by status', async () => {
     const { proposals } = await fresh().client.listProposals()
-    expect(countByStatus(proposals)).toEqual({ open: 5, accepted: 1, declined: 1, withdrawn: 1, all: 8 })
+    expect(countByStatus(proposals)).toEqual({ open: 5, accepted: 1, declined: 1, withdrawn: 1, all: 2 })
     expect(filterByStatus(proposals, 'open').every((p) => p.status === 'open')).toBe(true)
-    expect(filterByStatus(proposals, 'all')).toHaveLength(8)
+    expect(filterByStatus(proposals, 'withdrawn')).toHaveLength(1)
+    expect(filterByStatus(proposals, 'all')).toEqual(proposals.filter(p => p.status === 'accepted' || p.status === 'declined'))
   })
 
   it('renders title or target URI, author, time, status and decline code', async () => {
@@ -46,8 +60,12 @@ describe('proposal list', () => {
     expect(out.match(/data-testid="proposal-item"/g)).toHaveLength(8)
     expect(out).toContain(V2)
     expect(out).toContain('Globex campaign freeze window')
-    expect(out).toContain('agent:support-bot')
-    expect(out).toContain('2026-12-20 09:00 UTC')
+    expect(out).toContain('Support bot')
+    expect(out).not.toContain('agent:support-bot')
+    const filed = '2026-12-20T09:00:00.000Z'
+    expect(out).toContain('dateTime="' + filed + '"')
+    expect(out).toContain(new Date(filed).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))
+    expect(out).not.toContain(' UTC')
     expect(out).toContain('Bad or stale data')
     expect(out).toContain('aria-current="true"')
     expect(proposalHeading({ ...(proposals[0] as Proposal), title: null, target_document_id: null }, uriOf)).toBe('Untitled new document')
@@ -75,17 +93,33 @@ describe('proposal diff', () => {
     expect(out.match(/data-op="add"/g)).toHaveLength(3)
   })
 
-  it('renders the decision controls with all five decline codes', () => {
+  it('locks approval on a read-only collection and keeps decline available', () => {
+    const out = html(createElement(DecisionPanel, { busy: false, ready: true, readOnly: true, onDecide: () => {} }))
+    expect(out).toContain('This collection is read only')
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*data-testid="accept"/)
+    expect(out.match(/<button[^>]*data-testid="start-decline"[^>]*>/)?.[0]).not.toContain(' disabled=')
+  })
+
+  it('renders approval and the decline dialog opener', () => {
     const out = html(createElement(DecisionPanel, { busy: false, onDecide: () => {} }))
-    for (const code of ['missing_business_rule', 'wrong_judgment', 'wrong_tone_or_creative', 'bad_or_stale_data', 'timing_only']) expect(out).toContain(`value="${code}"`)
+    expect(out.match(/<option value="\w+"/g)).toEqual([
+      '<option value="missing_business_rule"', '<option value="wrong_judgment"', '<option value="wrong_tone_or_creative"',
+      '<option value="bad_or_stale_data"', '<option value="timing_only"',
+    ])
+    expect(out).toContain('data-testid="start-decline"')
     expect(out).toContain('data-testid="accept"')
+    expect(out).toContain('Approve change')
+    expect(html(createElement(DecisionPanel, { busy: false, newDocument: true, onDecide: () => {} }))).toContain('Approve new document')
   })
 })
 
 describe('deciding a proposal', () => {
   it('builds accept and decline bodies, leaving out an empty note', () => {
     expect(buildDecision('accept', '', '  ')).toEqual({ ok: true, decision: { decision: 'accept' } })
-    expect(buildDecision('decline', 'timing_only', ' later ')).toEqual({ ok: true, decision: { decision: 'decline', decline_code: 'timing_only', note: 'later' } })
+    expect(buildDecision('decline', 'timing_only', ' later ')).toEqual({
+      ok: true,
+      decision: { decision: 'decline', decline_code: 'timing_only', note: 'later' },
+    })
     expect(buildDecision('decline', '', '')).toMatchObject({ ok: false })
   })
 

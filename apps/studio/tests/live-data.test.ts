@@ -4,7 +4,7 @@ import { PROPOSAL_PAGE_SIZE, createFixtureHandler, type FixtureEvent } from '../
 import { createKbClient } from '../src/kb/client.ts'
 import { loadNextProposalPage, loadProposalPages, mergeProposals, openCount } from '../src/kb/proposal-pages.ts'
 import { createResourceStore } from '../src/kb/resources.ts'
-import { newDocUri, seedNewDocument, slugify } from '../src/screens/NewDocument.tsx'
+import { newDocUri, proposedAddress, seedNewDocument, slugify } from '../src/screens/NewDocument.tsx'
 import { lintMarkdown } from '../src/kb/lint.ts'
 import { fetchFor } from './helpers.ts'
 
@@ -81,6 +81,12 @@ describe('new document helpers', () => {
     expect(newDocUri({ pod: 'acme', lane: 'law', folder: 'Policies/Release', title: 'Holiday Freeze' })).toBe('pod://acme/law/policies/release/holiday-freeze.md')
     expect(newDocUri({ pod: 'acme', lane: 'evidence', folder: '', title: 'Notes' })).toBe('pod://acme/evidence/notes.md')
     expect(newDocUri({ pod: 'acme', lane: 'law', folder: '', title: '!!!' })).toBeNull()
+  })
+
+  it('shows a collection and readable folder names without changing the address', () => {
+    expect(proposedAddress('pod://acme/law/shipping/northern-europe/norway-shipping.md', 'Goods', 'Norway shipping'))
+      .toBe('Goods / Rules / Shipping / Northern europe / Norway shipping')
+    expect(proposedAddress('pod://acme/evidence/notes.md', 'Goods', 'Notes')).toBe('Goods / Evidence / Notes')
   })
 
   it('seeds frontmatter that lints without errors', () => {

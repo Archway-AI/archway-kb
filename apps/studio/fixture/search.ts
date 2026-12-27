@@ -72,10 +72,12 @@ export function buildIndex(fx: Fixture): SearchIndex {
 
 type ExclusionReason = 'clearance' | 'scope' | 'lifecycle' | 'validity'
 
-export function exclusionReason(meta: KbDocumentMeta, lens: Lens, asOf: number): ExclusionReason | null {
+export function exclusionReason(meta: KbDocumentMeta, lens: Lens, asOf: number, debug = false): ExclusionReason | null {
   if (CLEARANCE_RANK[meta.clearance] > CLEARANCE_RANK[lens.clearance]) return 'clearance'
   if (!lens.scopes.includes(meta.scope)) return 'scope'
-  if (meta.lifecycle !== 'active') return 'lifecycle'
+  // The server's diagnostic lifecycle check admits superseded law and non-retired evidence.
+  const allowed = meta.lane === 'law' ? meta.lifecycle === 'active' || meta.lifecycle === 'superseded' : meta.lifecycle !== 'retired'
+  if (debug ? !allowed : meta.lifecycle !== 'active') return 'lifecycle'
   if (meta.valid_until && Date.parse(meta.valid_until) <= asOf) return 'validity'
   if (meta.valid_from && Date.parse(meta.valid_from) > asOf) return 'validity'
   return null
@@ -100,12 +102,14 @@ export function search(
   index: SearchIndex,
   req: { query: string; intent: z.infer<typeof Intent>; limit: number; pods?: string[] | undefined; types?: string[] | undefined },
   lens: Lens,
-  asOf = Date.now()
+  asOf = Date.now(),
+  principalPods: readonly string[] | null = null
 ): Omit<z.infer<typeof DebugSearchResponse>, 'contract' | 'as_of' | 'lens'> {
   const terms = [...new Set(tokenize(req.query))]
   const qvec = embed(terms)
   const n = index.items.length
   const inScope = (i: Indexed) =>
+    (!principalPods || principalPods.some(p => i.doc.uri.startsWith(`pod://${p}/`))) &&
     (req.intent === 'both' || i.doc.meta.lane === req.intent) &&
     (!req.pods || req.pods.some((p) => i.doc.uri.startsWith(`pod://${p}/`))) &&
     (!req.types || req.types.includes(i.doc.meta.type))
@@ -132,15 +136,12 @@ export function search(
   dense.length = Math.min(dense.length, 200)
 
   const filtered = { clearance: 0, scope: 0, lifecycle: 0, validity: 0 }
-  const seenExcluded = new Set<string>()
-  const visible = (i: Indexed) => {
-    const why = exclusionReason(i.doc.meta, lens, asOf)
-    if (why && !seenExcluded.has(i.doc.meta.id)) {
-      seenExcluded.add(i.doc.meta.id)
-      filtered[why]++
-    }
-    return why === null
+  // Debug counts use the caller's first 200 lexical sections, independently of fusion.
+  for (const { i } of bm25.slice(0, 200)) {
+    const why = exclusionReason(i.doc.meta, lens, asOf, true)
+    if (why) filtered[why]++
   }
+  const visible = (i: Indexed) => exclusionReason(i.doc.meta, lens, asOf) === null
   const bm = bm25.filter((x) => visible(x.i))
   const de = dense.filter((x) => visible(x.i))
 

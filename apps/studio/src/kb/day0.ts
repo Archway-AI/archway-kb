@@ -27,7 +27,7 @@ export const DAY0_STEPS = [
   { id: 'start', label: 'Start' },
   { id: 'index', label: 'Index' },
   { id: 'connect', label: 'Connect an agent' },
-  { id: 'recall', label: 'First recall check' },
+  { id: 'recall', label: 'First question' },
   { id: 'done', label: 'Done' },
 ] as const
 

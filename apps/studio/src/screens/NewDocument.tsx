@@ -1,18 +1,22 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Card, CardHeader, CardTitle, CardContent, Disclosure } from '@archwayai/ui/ui'
+import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import { parsePodUri } from '@archwayai/kb-contract'
-import { DiagnosticList, EditorPanes, EditorToolbar, useEditorPane } from '../components/EditorPanes.tsx'
+import { useChecks, DiagnosticList, EditorPanes, EditorToolbar, useEditorPane } from '../components/EditorPanes.tsx'
 import { FrontmatterDrawer } from '../components/FrontmatterDrawer.tsx'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../components/MarkdownEditor.tsx'
-import { UnderlineTabs } from '../components/UnderlineTabs.tsx'
+import { DraftGuard } from '../components/DraftGuard.tsx'
+import { PageActions } from '@archwayai/ui/frame'
+import { Button, Input, SelectField } from '@archwayai/ui/ui'
 import { ErrorState, Loading } from '../components/States.tsx'
-import { StudioLink, useBases, useDocIndex, useKbActions, usePodScope, usePods, useStudioLocation, type DocIndex } from '../kb/context.tsx'
+import { StudioLink, useKb, useBases, useDocIndex, useKbActions, usePodScope, usePods, useStudioLocation, type DocIndex } from '../kb/context.tsx'
 import { newDocPrefill } from '../kb/telemetry.ts'
-import { lintMarkdown, type LintDiagnostic } from '../kb/lint.ts'
-import { podOf } from '../kb/paths.ts'
+import { lintMarkdown } from '../kb/lint.ts'
+import { documentName, podOf, uriSegments } from '../kb/paths.ts'
 import { podKindsOf, podLabel, type Base } from '../kb/pods.ts'
 import { folderOf } from '../kb/bursts.ts'
+import { splitFrontmatter } from '../kb/markdown.ts'
 import { renderTemplate } from '../kb/templates.ts'
 import { wikilinkOptions } from '../kb/wikilink-complete.ts'
 import './editor.css'
@@ -48,9 +52,27 @@ export function newDocUri({ pod, lane, folder, title }: NewDocInput): string | n
   return parsePodUri(uri).ok ? uri : null
 }
 
+export function proposedAddress(uri: string, collection: string, title: string) {
+  const [, lane, ...path] = uriSegments(uri)
+  return [collection, lane === 'law' ? 'Rules' : 'Evidence', ...path.slice(0, -1).map(documentName), title.trim()].join(' / ')
+}
+
+const typeLabel = (type: string) => type.replace(/^./, letter => letter.toUpperCase())
+
 /** archway.kb.v1 frontmatter for a draft, then starter headings for its type (see `templates.ts`). */
-export function seedNewDocument(input: { title: string; type: string; lane: 'law' | 'evidence'; authority: string; validFrom: string; answers?: readonly string[] }): string {
-  return renderTemplate(input)
+export function seedNewDocument(input: {
+  title: string
+  type: string
+  lane: 'law' | 'evidence'
+  authority: string
+  validFrom: string
+  answers?: readonly string[]
+}): string {
+  const template = renderTemplate(input)
+  if (!input.answers?.length) return template
+  const front = template.slice(0, splitFrontmatter(template).bodyOffset)
+  const questions = input.answers.map(answer => answer.replace(/\s+/g, ' ').trim()).join('\n')
+  return `${front}# ${input.title || 'Untitled'}\n\n## Summary\n\n## Questions\n${questions}\n\n## Answer\n`
 }
 
 /** The contract caps a rationale at 4000 characters; the proposed location is appended to it. */
@@ -72,10 +94,12 @@ export function NewDocumentScreen() {
   const index = useDocIndex()
   const bases = useBases()
   const pods = usePods()
-  // Wait for /pods too, so the first pod chosen is never a read-only one. If it fails, every pod counts as writable.
-  if (index.status === 'loading' || bases.status === 'loading' || pods.status === 'loading') return <Loading label="Loading pods…" />
+  if (index.status === 'loading') return <Loading onRetry={index.reload} label="Loading collections…" />
+  if (bases.status === 'loading') return <Loading onRetry={bases.reload} label="Loading collections…" />
+  if (pods.status === 'loading') return <Loading onRetry={pods.reload} label="Loading collections…" />
   if (index.status === 'error') return <ErrorState error={index.error} onRetry={index.reload} />
   if (bases.status === 'error') return <ErrorState error={bases.error} onRetry={bases.reload} />
+  if (pods.status === 'error') return <ErrorState error={pods.error} onRetry={pods.reload} />
   return <NewDocument index={index.data} bases={bases.data.bases} />
 }
 
@@ -97,12 +121,16 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
   const [customType, setCustomType] = useState('')
   const [folder, setFolder] = useState('')
   const { search } = useStudioLocation()
-  // `?title=` and `?answer=` arrive from Retrieval's "New document from this question".
-  const [prefill] = useState(() => newDocPrefill(search))
+  // Past questions travel in memory only.
+  const { writingQuestion, setWritingQuestion, showToast } = useKb()
+  const [prefill] = useState(() => newDocPrefill(search, search.has('question') ? writingQuestion : undefined))
+  useEffect(() => { setWritingQuestion('') }, [setWritingQuestion])
+  const answering = prefill.answers.length > 0
   const [title, setTitle] = useState(prefill.title)
   const [rationale, setRationale] = useState('')
   const effectiveType = (type === '__custom' ? customType.trim() : type) || types[0] || 'note'
   const authority = mostCommon(inPod.map((r) => r.document.authority)) ?? 'editors'
+  const collection = writable.filter(b => b.slug === pod).map(podLabel)[0] ?? pod
   const uri = newDocUri({ pod, lane, folder, title })
   const taken = uri ? index.knownUris.has(uri) : false
   const [validFrom] = useState(() => new Date().toISOString().slice(0, 10) + 'T00:00:00Z')
@@ -126,19 +154,28 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
   const podKinds = useMemo(() => podKindsOf(bases), [bases])
   const selfUri = uri ?? `pod://${pod || 'primary'}/${lane}/untitled.md`
   const lint = useCallback((t: string) => lintMarkdown(t, { selfUri, knownUris: index.knownUris, podKinds }), [selfUri, index, podKinds])
-  const [diagnostics, setDiagnostics] = useState<LintDiagnostic[]>(() => lint(seed))
-  useEffect(() => {
-    const t = setTimeout(() => setDiagnostics(lint(text)), 150)
-    return () => clearTimeout(t)
-  }, [text, lint])
+  const [hiddenLines, setHiddenLines] = useState(0)
+  const { diagnostics, checking } = useChecks(text, lint)
+
   const complete = useCallback((q: string) => wikilinkOptions(index.rows, q, { selfUri, podKinds }), [index, selfUri, podKinds])
   const [pane, setPane] = useEditorPane()
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [tab, setTab] = useState<'checks' | 'propose'>('checks')
+
   const errors = diagnostics.filter((d) => d.severity === 'error')
   const maxRationale = rationaleMax(uri)
-  const filed = result?.ok === true
-  const canSubmit = !busy && !filed && !!uri && !taken && title.trim() !== '' && rationale.trim() !== '' && rationale.trim().length <= maxRationale && errors.length === 0
+  const snapshot = JSON.stringify([chosenPod, lane, type, customType, folder, title, rationale, text])
+  const [baseline, setBaseline] = useState(snapshot)
+  const filed = result?.ok === true && snapshot === baseline
+  const canSubmit =
+    !checking &&
+    !busy &&
+    !filed &&
+    !!uri &&
+    !taken &&
+    title.trim() !== '' &&
+    rationale.trim() !== '' &&
+    rationale.trim().length <= maxRationale &&
+    errors.length === 0
 
   const submit = async () => {
     if (!uri) return
@@ -146,6 +183,8 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
     setResult(null)
     try {
       const out = await actions.createProposal({ title: title.trim(), proposed_markdown: text, rationale: `${rationale.trim()}${locationNote(uri)}` })
+      showToast(`${title.trim()} sent for review`)
+      setBaseline(snapshot)
       setResult({ ok: true, id: out.proposal_id })
     } catch (e) {
       setResult({ ok: false, message: e instanceof Error ? e.message : String(e) })
@@ -155,71 +194,88 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
   }
 
   return (
-    <div className="ks-page ks-editor ks-newdoc">
+    <div className="ks-page ks-editor ks-newdoc" data-answering={answering}>
       <h1 className="ks-page__title">New document</h1>
-      <p className="ks-page__dek">A new page starts as a proposal. Nothing is written until someone accepts it in Proposals.</p>
-
-      <div className="ks-editor__layout">
+      <PageActions title="New document" back={{ label: 'Library', href: '/library' }}>
+        <StudioLink href="/library" className="ks-btn">
+          Discard
+        </StudioLink>
+      </PageActions>
+      <DraftGuard description={`You have not sent ${title.trim() || 'this document'} for review. Your unsent changes will be lost.`} dirty={snapshot !== baseline} />
+      <div className="ks-editor__layout" data-details={drawerOpen}>
         <div className="ks-editor__main">
           <div className="ks-card ks-newdoc__form">
             <div className="ks-newdoc__grid">
-              <label className="ks-field">
-                <span>Pod</span>
-                <select className="ks-select" value={pod} onChange={(e) => setPod(e.target.value)} data-testid="new-pod">
-                  {writable.map((b) => (
-                    <option key={b.slug} value={b.slug}>
-                      {podLabel(b)}
-                    </option>
-                  ))}
-                </select>
+              <label className="ks-field ks-newdoc__title">
+                <span>Title</span>
+                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Holiday freeze window" data-testid="new-title" />
               </label>
               <label className="ks-field">
-                <span>Lane</span>
-                <select className="ks-select" value={lane} onChange={(e) => setLane(e.target.value as 'law' | 'evidence')} data-testid="new-lane">
-                  <option value="law">law</option>
-                  <option value="evidence">evidence</option>
-                </select>
+                <span>Collection</span>
+                <SelectField aria-label="Collection" disabled={!writable.length} placeholder="None writable" value={pod} onValueChange={setPod} options={writable.map((b) => ({ value: b.slug, label: podLabel(b) }))} />
+              </label>
+              <label className="ks-field">
+                <span>Kind</span>
+                <SelectField
+                  aria-label="Kind"
+                  value={lane}
+                  onValueChange={(v) => setLane(v === 'law' ? 'law' : 'evidence')}
+                  options={[
+                    { value: 'law', label: 'Rule' },
+                    { value: 'evidence', label: 'Evidence' },
+                  ]}
+                />
               </label>
               <label className="ks-field">
                 <span>Type</span>
-                <select className="ks-select" value={type} onChange={(e) => setType(e.target.value)} data-testid="new-type">
-                  <option value="">{types[0] ?? 'note'}</option>
-                  {types.slice(1).map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                  <option value="__custom">Custom…</option>
-                </select>
+                <SelectField
+                  aria-label="Type"
+                  value={type || '*'}
+                  onValueChange={(v) => setType(v === '*' ? '' : v)}
+                  options={[
+                    { value: '*', label: typeLabel(types[0] ?? 'note') },
+                    ...types.slice(1).map((t) => ({ value: t, label: typeLabel(t) })),
+                    { value: '__custom', label: 'Custom…' },
+                  ]}
+                />
               </label>
               {type === '__custom' ? (
-                <label className="ks-field">
+                <label className="ks-field ks-newdoc__title">
                   <span>Custom type</span>
-                  <input className="ks-input" value={customType} onChange={(e) => setCustomType(e.target.value)} placeholder="playbook" />
+                  <Input value={customType} onChange={(e) => setCustomType(e.target.value)} placeholder="playbook" />
                 </label>
               ) : null}
               <label className="ks-field">
                 <span>Folder</span>
-                <input className="ks-input" list="ks-new-folders" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={folders[0] ?? 'notes'} data-testid="new-folder" />
+                <Input
+                  aria-invalid={!!taken}
+                  type="text"
+                  list="ks-new-folders"
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                  placeholder={folders[0] ?? 'notes'}
+                  data-testid="new-folder"
+                />
+                {taken && <span role="alert" className="ks-field-error">This title and folder already belong to a document.</span>}
                 <datalist id="ks-new-folders">
                   {folders.map((f) => (
                     <option key={f} value={f} />
                   ))}
                 </datalist>
               </label>
-              <label className="ks-field ks-newdoc__title">
-                <span>Title</span>
-                <input className="ks-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Holiday freeze window" data-testid="new-title" />
-              </label>
             </div>
-            <p className="ks-newdoc__uri" data-testid="new-uri" data-taken={taken ? 'true' : undefined}>
-              <span className="ks-dim">Will live at</span> <span className="ks-mono">{uri ?? '—'}</span>
-              {taken ? (
-                <span className="ks-notice" data-tone="danger" role="alert">
-                  A document already lives at this URI. Pick another title or folder.
-                </span>
-              ) : null}
-            </p>
+            <div className="ks-newdoc__uri" data-testid="new-uri" data-taken={taken ? 'true' : undefined}>
+              {uri && collection ? <span className="ks-dim ks-address">Proposed address: {proposedAddress(uri, collection, title)}</span>
+                : <span className="ks-dim">{!slugify(title) ? 'Enter a title to see the address' : !pod ? 'Choose a collection to see the address' : 'Choose a folder to see the address'}</span>}
+              {(uri || answering) && <Disclosure summary="For developers">
+                {uri}
+                {result?.ok && <p>Proposal ID · {result.id}</p>}
+                {answering && <button type="button" className="ks-btn" onClick={() => {
+                  if (pane === 'preview') setPane('write')
+                  handle.current?.select(1, 1)
+                }}>Show file details</button>}
+              </Disclosure>}
+            </div>
           </div>
           <EditorToolbar pane={pane} onPane={setPane} onFrontmatter={() => setDrawerOpen(true)} />
           <EditorPanes
@@ -228,8 +284,10 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
             knownUris={index.knownUris}
             editor={
               <MarkdownEditor
+                onFoldChange={setHiddenLines}
                 key={editorKey}
                 initialText={text}
+                bodyFirst={answering}
                 lint={lint}
                 complete={complete}
                 onChange={(t) => {
@@ -243,55 +301,68 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
         </div>
 
         <aside className="ks-editor__side">
-          <section className="ks-card">
-            <UnderlineTabs
-              label="Inspector"
-              idPrefix="ks-new-inspector"
-              value={tab}
-              onChange={setTab}
-              tabs={[
-                { id: 'checks', label: 'Checks', count: diagnostics.length, testId: 'inspector-checks' },
-                { id: 'propose', label: 'Propose', testId: 'inspector-propose' },
-              ]}
-            />
-            <div className="ks-editor__tabpanel" role="tabpanel" aria-labelledby={`ks-new-inspector-${tab}`}>
-              {tab === 'checks' ? (
-                <DiagnosticList
-                  diagnostics={diagnostics}
-                  onPick={(d) => {
-                    if (pane === 'preview') setPane('split')
-                    handle.current?.select(d.from, d.to)
-                  }}
-                />
-              ) : (
-                <>
-                  <label className="ks-editor__label" htmlFor="ks-new-rationale">
-                    Rationale (required)
-                  </label>
-                  <input id="ks-new-rationale" className="ks-input" value={rationale} maxLength={maxRationale} onChange={(e) => setRationale(e.target.value)} placeholder="Why this page is needed" data-testid="new-rationale" />
-                  <div className="ks-editor__row">
-                    <button type="button" className="ks-btn ks-btn--primary" disabled={!canSubmit} onClick={submit} data-testid="new-submit">
-                      {busy ? 'Filing…' : filed ? 'Proposed' : 'Propose document'}
-                    </button>
-                  </div>
-                  {errors.length > 0 ? <p className="ks-dim">Fix the {errors.length} error{errors.length === 1 ? '' : 's'} before proposing.</p> : null}
-                  {result?.ok ? (
-                    <div className="ks-banner ks-banner--ok" role="status" data-testid="new-result">
-                      Filed proposal <span className="ks-mono">{result.id}</span>. <StudioLink href="/proposals">Review it in Proposals →</StudioLink>
-                    </div>
-                  ) : null}
-                  {result && !result.ok ? (
-                    <div className="ks-notice" data-tone="danger" role="alert">
-                      {result.message}
-                    </div>
-                  ) : null}
-                </>
+          {!writable.length && <p className="ks-notice" data-tone="warning" role="alert">No writable collection is available.</p>}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between">
+                Checks
+                {!checking && !diagnostics.length && <span className="ks-newdoc__ok" role="status">No problems</span>}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p>Links, details and private information are checked as you write.</p>
+              {(checking || diagnostics.length > 0) && <DiagnosticList hiddenLines={hiddenLines}
+                text={text}
+                checking={checking}
+                diagnostics={diagnostics}
+                onPick={(d) => {
+                  if (pane === 'preview') setPane('write')
+                  handle.current?.select(d.from, d.to)
+                }}
+              />}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle>Send for review</CardTitle></CardHeader>
+            <CardContent>
+              <label className="ks-editor__label" htmlFor="ks-new-rationale">
+                Why this page is needed (required)
+              </label>
+              <Input
+                id="ks-new-rationale"
+                value={rationale}
+                maxLength={maxRationale}
+                onChange={(e) => setRationale(e.target.value)}
+                placeholder="Why this page is needed"
+                data-testid="new-rationale"
+              />
+              <p>Send for review files a proposal. A person applies the approved document.</p>
+              {result && !result.ok ? (
+                <div className="ks-notice" data-tone="danger" role="alert">
+                  {/^(this )?collection is read.only[.]?$/i.test(result.message) ? 'Collection is read only' :
+                    (/read.only/i.test(result.message) ? 'Collection is read only · ' : 'Could not send for review · ') + result.message}
+                </div>
+              ) : null}
+              {result?.ok && (
+                <p className="ks-newdoc__ok" role="status" data-testid="new-result">
+                  Sent for review · <StudioLink href={`/proposals?id=${encodeURIComponent(result.id)}`}>Open</StudioLink>
+                </p>
               )}
-            </div>
-          </section>
+              <div className="ks-editor__row">
+                {filed && result?.ok ? <StudioLink className="ks-btn ks-btn--primary" href={`/proposals?id=${encodeURIComponent(result.id)}`}>Review proposal</StudioLink> : <Button variant={canSubmit ? 'ink' : 'secondary'} disabled={!canSubmit} onClick={submit} data-testid="new-submit">
+                  {busy ? 'Filing…' : 'Send for review'}
+                </Button>}
+              </div>
+              {!checking && errors.length > 0 ? (
+                <p className="ks-dim">
+                  Fix {errors.length} problem{errors.length === 1 ? '' : 's'} before you send this.
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
         </aside>
       </div>
-      {drawerOpen ? <FrontmatterDrawer text={text} onClose={() => setDrawerOpen(false)} onApply={(next) => handle.current?.replaceAll(next)} /> : null}
+      {drawerOpen ? <FrontmatterDrawer collection={collection} text={text} onClose={() => setDrawerOpen(false)} onApply={(next) => handle.current?.replaceAll(next)} /> : null}
     </div>
   )
 }

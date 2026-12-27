@@ -1,15 +1,20 @@
 'use client'
+import { Badge, Disclosure, Checkbox } from '@archwayai/ui/ui'
+import { PageActions } from '@archwayai/ui/frame'
+import { UnderlineTabs } from '../components/UnderlineTabs.tsx'
+import { SelectField, Dialog, DialogTrigger, DialogContent, DialogDescription, DialogFooter, DialogTitle, Button } from '@archwayai/ui/ui'
+import { DraftGuard } from '../components/DraftGuard.tsx'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { POD_KINDS, type PodKind } from '@archwayai/kb-contract'
-import { Chip, ReadOnlyChip } from '../components/Chips.tsx'
+import { ReadOnlyChip } from '../components/Chips.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
 import { ATTACH_INDEX_FAILED, KbHttpError, type KbClient } from '../kb/client.ts'
-import { StudioLink, useKb, useKbActions, useLiveStatus, usePods } from '../kb/context.tsx'
+import { StudioLink, useStudioLocation, useAsync, useKb, useKbActions, useLiveStatus, usePods } from '../kb/context.tsx'
+import { useStudioNavigation, withQuery } from '../kb/navigation.tsx'
 import { copyText } from '../kb/clipboard.ts'
 import type { KbConnectResponse, KbIndexSummary, KbPodAttachRequest, KbPodRow, KbPodsResponse } from '../kb/gaps.ts'
 import { podLabel } from '../kb/pods.ts'
-import { relativeTime } from '../kb/time.ts'
 import './pods.css'
 
 export interface AttachForm {
@@ -28,7 +33,7 @@ export const EMPTY_ATTACH_FORM: AttachForm = { path: '', slug: '', subdir: '', t
 /** The attach body: trimmed, with empty optional fields left out, since the server rejects unknown or blank ones. */
 export function buildAttachPayload(form: AttachForm): { ok: true; body: KbPodAttachRequest } | { ok: false; message: string } {
   const path = form.path.trim()
-  if (!path) return { ok: false, message: 'Enter the path of the pod repository on the server.' }
+  if (!path) return { ok: false, message: 'Enter the folder on your server.' }
   const body: KbPodAttachRequest = { path }
   for (const key of ['slug', 'subdir', 'title', 'description', 'group'] as const) {
     const value = form[key].trim()
@@ -40,7 +45,7 @@ export function buildAttachPayload(form: AttachForm): { ok: true; body: KbPodAtt
 }
 
 /** P2-3: the pod is in archway-kb.toml and mounted, but its first index failed. */
-export const attachIndexFailedText = (reason: string) => `Attached, but the first index failed: ${reason}. The pod is mounted. Re-index or Detach.`
+export const attachIndexFailedText = (reason: string) => `Folder attached. First index failed. You can update the index in Collections. ${reason === 'Request unavailable' ? '' : reason}`
 
 /** The server's own words for a refusal, so fail-closed messages reach the operator unchanged. */
 export function podActionError(e: unknown): string {
@@ -69,9 +74,9 @@ export async function runPodAction<T>(action: () => Promise<T>): Promise<ActionR
 export function principalPodHint(principalPods: readonly string[] | null | undefined, slug: string): string | null {
   if (!principalPods) return null
   const s = slug.trim()
-  if (!s) return `Note: your principal lists its pods (${principalPods.join(', ') || 'none'}). The slug comes from the pod's manifest; the pod won't appear in your view unless that slug is listed.`
+  if (!s) return `Your account lists these collections (${principalPods.join(', ') || 'none'}). The folder supplies the address name. The collection appears only if that name is listed.`
   if (principalPods.includes(s)) return null
-  return `Note: this pod will be mounted, but won't appear in your view until ${s} is added to your principal's pods list.`
+  return `You can add this collection. To see it, your account must list ${s}.`
 }
 
 /**
@@ -81,7 +86,7 @@ export function principalPodHint(principalPods: readonly string[] | null | undef
  */
 export function personalPodHint(principalPods: readonly string[] | null | undefined, kind: string | null | undefined): string | null {
   if (principalPods || kind !== 'personal') return null
-  return "Note: your principal's pods are `*`, which covers every primary and shared pod but excludes personal pods. This pod won't appear in your view unless its slug is listed explicitly in your principal's pods."
+  return "Access to all shared and primary collections excludes personal collections. To see this collection, its address name must be listed explicitly for your account."
 }
 
 export interface PodGroup {
@@ -114,113 +119,93 @@ export function connectSnippet(data: KbConnectResponse, tab: ConnectTab): { wher
 }
 
 
-const SUMMARY_FIELDS = ['scanned', 'indexed', 'unchanged', 'removed', 'quarantined', 'chunks'] as const
+const SUMMARY_FIELDS = { scanned: 'Checked', indexed: 'Updated', unchanged: 'Unchanged', removed: 'Removed', quarantined: 'Held back', chunks: 'Sections' } as const
+const KIND_LABEL = { primary: 'Main', shared: 'Shared', personal: 'Personal' }
 
-export function IndexSummaryView({ summary }: { summary: KbIndexSummary }) {
+export function IndexSummaryView({ summary, showDetails = true }: { summary: KbIndexSummary; showDetails?: boolean }) {
   return (
-    <dl className="ks-kpis ks-pods__summary" data-testid="index-summary" data-mode={summary.mode}>
-      <div className="ks-kpi">
-        <dt className="ks-kpi__label">Mode</dt>
-        <dd className="ks-kpi__value ks-pods__mode">{summary.mode}</dd>
-      </div>
-      {SUMMARY_FIELDS.map((f) => (
-        <div key={f} className="ks-kpi">
-          <dt className="ks-kpi__label">{f}</dt>
-          <dd className="ks-kpi__value">{summary[f].toLocaleString()}</dd>
+    <>
+      <dl className="ks-kpis ks-pods__summary" data-testid="index-summary" data-mode={summary.mode}>
+        {(Object.keys(SUMMARY_FIELDS) as (keyof typeof SUMMARY_FIELDS)[]).filter(f => f !== 'chunks').map((f) => (
+          <div key={f} className="ks-kpi">
+            <dt className="ks-kpi__label">{SUMMARY_FIELDS[f]}</dt>
+            <dd className="ks-kpi__value">{summary[f].toLocaleString()}</dd>
+          </div>
+        ))}
+        <div className="ks-kpi">
+          <dt className="ks-kpi__label">Took</dt>
+          <dd className="ks-kpi__value">
+            {summary.elapsed_ms >= 1000 ? (summary.elapsed_ms / 1000).toLocaleString() : summary.elapsed_ms.toLocaleString()}
+            <span className="ks-pods__unit">{summary.elapsed_ms >= 1000 ? ' s' : ' ms'}</span>
+          </dd>
         </div>
-      ))}
-      <div className="ks-kpi">
-        <dt className="ks-kpi__label">Elapsed</dt>
-        <dd className="ks-kpi__value">
-          {summary.elapsed_ms.toLocaleString()}
-          <span className="ks-pods__unit"> ms</span>
-        </dd>
-      </div>
-    </dl>
+      </dl>
+      {showDetails && <Disclosure summary="For developers"><IndexDetails summary={summary} /></Disclosure>}
+      {summary.quarantined > 0 && (
+        <p className="ks-notice" data-tone="warning" data-testid="day0-quarantine">
+          {summary.quarantined.toLocaleString()} file{summary.quarantined === 1 ? ' was' : 's were'} quarantined and not loaded. <StudioLink href="/health?queue=broken-links">Health</StudioLink> lists held-back files found through broken links.
+        </p>
+      )}
+    </>
   )
 }
 
-export function PodCard({ pod, canManage, onDetach }: { pod: KbPodRow; canManage: boolean; onDetach?: (slug: string) => Promise<string | null> }) {
+export function PodCard({ pod, canManage, onDetach, onFailure }: { onFailure?: (message: string | null) => void; pod: KbPodRow; canManage: boolean; onDetach?: (slug: string) => Promise<string | null> }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const detach = async () => {
-    if (!onDetach) return
+    if (!onDetach || busy || !pod.external || !canManage) return
     setBusy(true)
     const message = await onDetach(pod.slug)
     setBusy(false)
-    setError(message)
-    if (message) setConfirming(false)
+    onFailure?.(message)
+    setConfirming(false)
   }
   return (
-    <article className="ks-card ks-pods__card" data-testid="pod" data-slug={pod.slug} data-external={pod.external}>
-      <p className="ks-eyebrow ks-eyebrow--quiet ks-pods__kind" data-testid="pod-kind" data-kind={pod.kind}>
-        {pod.kind}
-      </p>
-      <header className="ks-pods__card-head">
-        <h3 className="ks-pods__title">
-          <StudioLink href={`/library?pod=${encodeURIComponent(pod.slug)}`} data-testid="pod-title">
-            {podLabel(pod)}
-          </StudioLink>
-        </h3>
-        <span className="ks-pods__count" data-metric>
-          {pod.document_count.toLocaleString()}
-          <span className="ks-pods__unit"> docs</span>
-        </span>
-      </header>
-      <p className="ks-mono ks-dim ks-pods__slug">{pod.slug}</p>
-      <div className="ks-chips">
-        <Chip value={pod.external ? 'external' : 'local'} />
-        {pod.read_only ? <ReadOnlyChip /> : null}
-      </div>
-      {pod.description ? <p className="ks-pods__description">{pod.description}</p> : null}
-      {pod.path ? (
-        <dl className="ks-pods__paths">
-          <div>
-            <dt>path</dt>
-            <dd className="ks-mono">{pod.path}</dd>
+    <>
+      <tr className="ks-pods__card" data-testid="pod" data-slug={pod.slug} data-external={pod.external}>
+        <th scope="row">
+          <h3 className="ks-pods__title">
+            <StudioLink href={`/library?pod=${encodeURIComponent(pod.slug)}`} title={podLabel(pod)} data-testid="pod-title">{podLabel(pod)}</StudioLink>
+          </h3>
+          {pod.description && <p className="ks-pods__description">{pod.description}</p>}
+        </th>
+        <td data-label="Documents" className="ks-num" data-metric>{pod.document_count.toLocaleString()}</td>
+        <td data-label="Changes">{pod.read_only ? <ReadOnlyChip /> : <Badge tone="ok">Can be suggested</Badge>}</td>
+        <td data-label="Kind and folder" data-testid="pod-kind" data-kind={pod.kind}>
+          {KIND_LABEL[pod.kind]} · {pod.external ? 'Linked folder' : 'Local folder'}
+        </td>
+        <td>
+          <div className="ks-pods__actions">
+            {canManage && pod.external && onDetach ? (
+              <div className="ks-pods__detach">
+                <Dialog open={confirming} onOpenChange={value => {
+                  if (busy) return
+                  if (value) onFailure?.(null)
+                  setConfirming(value)
+                }}>
+                  <DialogTrigger className="ks-btn" data-testid="detach">Detach</DialogTrigger>
+                  <DialogContent>
+                    <DialogTitle>Detach {podLabel(pod)}?</DialogTitle>
+                    <DialogDescription>
+                      Only collections from linked folders can be detached. This removes {podLabel(pod)} and its {pod.document_count.toLocaleString()} documents from this library and its search index.
+                      People and agents using this library lose access here. The folder and files stay where they are. An operator can attach the folder again.
+                    </DialogDescription>
+                    <DialogFooter>
+                      <Button disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+                      <Button variant="danger" disabled={busy} onClick={detach} data-testid="detach-confirm">
+                        {busy ? 'Detaching…' : 'Detach collection'}
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            ) : null}
+            <StudioLink className="ks-btn" href={`/library?pod=${encodeURIComponent(pod.slug)}`}>Open</StudioLink>
           </div>
-          {pod.subdir ? (
-            <div>
-              <dt>subdir</dt>
-              <dd className="ks-mono">{pod.subdir}</dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : null}
-      {canManage && pod.external && onDetach ? (
-        <div className="ks-pods__detach">
-          {confirming ? (
-            <>
-              <span className="ks-muted">Detach {pod.slug}? Its index rows are pruned; the repository is untouched.</span>
-              <button type="button" className="ks-btn ks-pods__danger" disabled={busy} onClick={detach} data-testid="detach-confirm">
-                Detach
-              </button>
-              <button type="button" className="ks-btn" disabled={busy} onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="ks-btn"
-              onClick={() => {
-                setError(null)
-                setConfirming(true)
-              }}
-              data-testid="detach"
-            >
-              Detach…
-            </button>
-          )}
-        </div>
-      ) : null}
-      {error ? (
-        <p className="ks-notice" data-tone="danger" role="alert" data-testid="detach-error">
-          {error}
-        </p>
-      ) : null}
-    </article>
+        </td>
+      </tr>
+    </>
   )
 }
 
@@ -229,26 +214,21 @@ export function ConnectSnippets({ data }: { data: KbConnectResponse }) {
   const snippet = connectSnippet(data, tab)
   return (
     <div className="ks-pods__connect" data-testid="connect-snippets" data-tab={tab}>
-      <div className="ks-tabs" role="tablist" aria-label="MCP client">
-        {CONNECT_TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" className="ks-tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} data-testid={`connect-${t.id}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <Snippet title={snippet.where} text={snippet.text} testId="connect-config" />
+      <UnderlineTabs label="Agent" value={tab} onChange={setTab}
+        tabs={CONNECT_TABS.map(t => ({...t, testId: 'connect-' + t.id}))} />
+      <Snippet key={tab} title={snippet.where} text={snippet.text} testId="connect-config" />
       <Snippet title="Add to AGENTS.md or CLAUDE.md" text={data.agents_snippet} testId="connect-agents" />
     </div>
   )
 }
 
-export function Snippet({ title, text, testId }: { title: string; text: string; testId: string }) {
+export function Snippet({ title, description, text, testId }: { title: string; description?: string; text: string; testId: string }) {
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle')
   const copy = async () => setCopied((await copyText(text)) ? 'ok' : 'failed')
   return (
     <div className="ks-pods__snippet">
       <div className="ks-pods__snippet-head">
-        <span className="ks-muted">{title}</span>
+        <div>{description ? <><h3>{title}</h3><span className="ks-muted">{description}</span></> : <span className="ks-muted">{title}</span>}</div>
         <button type="button" className="ks-btn" onClick={copy} data-testid={`${testId}-copy`}>
           {copied === 'ok' ? 'Copied' : 'Copy'}
         </button>
@@ -265,92 +245,144 @@ export function Snippet({ title, text, testId }: { title: string; text: string; 
   )
 }
 
-export function PodsScreen() {
+export function PodsScreen({ embedded = false }: { embedded?: boolean } = {}) {
+  const { navigate, pathname, search } = useStudioNavigation()
+  useEffect(() => {
+    const connect = () => {
+      if (window.location.hash === '#connect') navigate(withQuery(pathname, search, { connect: '1' }), { replace: true })
+    }
+    // Next installs its history listener in the parent effect during hydration.
+    const initial = window.setTimeout(connect, 0)
+    window.addEventListener('hashchange', connect)
+    return () => {
+      window.clearTimeout(initial)
+      window.removeEventListener('hashchange', connect)
+    }
+  }, [navigate, pathname, search])
   const pods = usePods()
-  if (pods.status === 'loading') return <Loading label="Loading pods…" />
+  if (pods.status === 'loading') return <Loading onRetry={pods.reload} label="Loading collections…" />
   if (pods.status === 'error') return <ErrorState error={pods.error} onRetry={pods.reload} />
-  return <Pods data={pods.data} />
+  return <Pods data={pods.data} embedded={embedded} />
 }
 
-function Pods({ data }: { data: KbPodsResponse }) {
+function Pods({ data, embedded }: { data: KbPodsResponse; embedded: boolean }) {
   const { client } = useKb()
+  const { reload } = usePods()
+  const [failures, setFailures] = useState<Record<string, string | null>>({})
   const actions = useKbActions()
   const detach = async (slug: string) => {
     const out = await runPodAction(() => actions.detachPod(slug))
     return out.ok ? null : out.message
   }
-  const totals = data.pods.reduce((n, p) => n + p.document_count, 0)
+  const { search } = useStudioLocation()
+  if (search.has('connect')) return <div className="ks-page ks-pods">
+    {embedded ? <h1 className="ks-page__title">Connect agents</h1> : <PageActions title="Connect agents" />}
+    <ConnectCard client={client} />
+  </div>
+  if (search.has('add')) return <div className="ks-page ks-pods">
+    {data.can_manage ? <AttachCard principalPods={data.principal_pods} helper="A folder of Markdown files. We read it and do not move it." /> :
+      <p role="alert">Only an operator can add a collection.</p>}
+  </div>
   const groups = groupPods(data.pods)
   return (
     <div className="ks-page ks-pods">
-      <div className="ks-pods__top">
-        <h1 className="ks-page__title">Pods &amp; settings</h1>
-        <StudioLink href="/pods/setup" className="ks-linkbtn" data-testid="day0-link">
-          Day-0 setup guide →
-        </StudioLink>
-      </div>
-      <p className="ks-page__dek">
-        {data.is_hub ? 'This vault is a hub.' : 'This vault is a single pod.'} {data.pods.length.toLocaleString()} mounted pods hold {totals.toLocaleString()} documents.
-        {data.can_manage ? '' : ' Only an operator can attach, detach or re-index.'}
-      </p>
+      <h1 className="ks-page__title">Collections</h1>
+      <PageActions title="Collections">
+        <StudioLink href="/pods/setup" className="ks-btn" data-testid="day0-link">Set up guide</StudioLink>
+        {data.can_manage && <StudioLink href="/pods?add=1" className="ks-btn" data-testid="add-collection">Add a collection</StudioLink>}
+      </PageActions>
+      {!groups.length && <p>No collections in your view.</p>}
 
-      {groups.map((g) => (
-        <section key={g.label ?? 'all'} className="ks-pods__group" aria-label={g.label ? `${g.label} pods` : 'Mounted pods'} data-testid="pod-group" data-group={g.label ?? ''}>
-          {g.label ? <h2 className="ks-section-label ks-pods__group-label">{g.label}</h2> : null}
-          <div className="ks-pods__grid">
-            {g.pods.map((p) => (
-              <PodCard key={p.slug} pod={p} canManage={data.can_manage} onDetach={data.can_manage ? detach : undefined} />
+      {!!groups.length && <>
+        <div className="ks-table-wrap">
+          <table className="ks-table ks-stacked ks-pods__table">
+            <thead><tr>
+              <th scope="col">Collection</th>
+              <th scope="col" className="ks-num">Documents</th>
+              <th scope="col">Changes</th>
+              <th scope="col">Kind and folder</th>
+              <th scope="col" aria-label="Actions" />
+            </tr></thead>
+            {groups.map(g => (
+              <tbody key={g.label ?? 'all'} data-testid="pod-group" data-group={g.label ?? ''}>
+                {g.pods.map(p => (
+                  <PodCard onFailure={message => setFailures(prev => ({ ...prev, [p.slug]: message }))} key={p.slug} pod={p} canManage={data.can_manage} onDetach={data.can_manage ? detach : undefined} />
+                ))}
+              </tbody>
             ))}
-          </div>
-        </section>
-      ))}
-
-      {data.can_manage ? (
-        <div className="ks-pods__ops">
-          <ReindexCard />
-          <AttachCard principalPods={data.principal_pods} />
+          </table>
         </div>
-      ) : null}
-
-      <ConnectCard client={client} />
+      </>}
+      {data.pods.map(p => failures[p.slug] && <div key={p.slug} className="ks-notice ks-pods__row" data-tone="danger" role="alert" data-testid="detach-error">
+        <span><strong>Could not detach {podLabel(p)}</strong> · Refresh the list before trying again. {failures[p.slug] !== 'Request unavailable' && failures[p.slug]}</span>
+        <button type="button" className="ks-btn" onClick={reload}>Refresh</button>
+      </div>)}
+      {!data.can_manage && <p className="ks-notice" data-tone="warning">An operator can add folders, detach collections and update the index.</p>}
+      <ReindexCard canManage={data.can_manage} pods={data.pods} />
     </div>
   )
 }
 
-export function ReindexCard() {
+function IndexDetails({ summary }: { summary: KbIndexSummary }) {
+  return <p>Mode · {summary.mode} · Sections · {summary.chunks.toLocaleString()}</p>
+}
+
+export function CollectionAddresses({ pods, summary }: { pods: KbPodRow[]; summary?: KbIndexSummary }) {
+  return (
+    <Disclosure className="ks-pods__addresses" summary="For developers">
+      {summary && <IndexDetails summary={summary} />}
+      {pods.map(pod => <p key={pod.slug}>
+        {podLabel(pod)} · <code>{pod.slug}</code>
+        {pod.path && <code> · {pod.path}{pod.subdir && '/' + pod.subdir}</code>}
+      </p>)}
+    </Disclosure>
+  )
+}
+
+export function ReindexCard({ canManage, pods }: { canManage: boolean; pods: KbPodRow[] }) {
   const actions = useKbActions()
-  const { lastIndexedAt } = useLiveStatus()
-  const [now] = useState(() => Date.now())
+  const { lastIndexedAt, status } = useLiveStatus()
   const [busy, setBusy] = useState<'incremental' | 'full' | null>(null)
   const [result, setResult] = useState<ActionResult<KbIndexSummary> | null>(null)
+  const [lastFull, setLastFull] = useState(false)
   const run = async (full: boolean) => {
+    if (!canManage || busy) return
+    setLastFull(full)
     setBusy(full ? 'full' : 'incremental')
     const out = await runPodAction(() => actions.reIndex(full))
     setBusy(null)
     setResult(out)
   }
+  const summary = !busy && result?.ok ? result.value : undefined
   return (
-    <section className="ks-card ks-pods__panel" aria-label="Re-index">
-      <h2 className="ks-section-label">Re-index</h2>
-      <p className="ks-muted" data-testid="last-indexed">
-        Last indexed: {lastIndexedAt !== null ? relativeTime(lastIndexedAt, Math.max(now, lastIndexedAt)) : '—'}
-      </p>
-      <p className="ks-dim">Incremental diffs each pod against the commit it last indexed. Full rebuild rescans every file.</p>
-      <div className="ks-pods__row">
-        <button type="button" className="ks-btn ks-btn--primary" disabled={busy !== null} onClick={() => run(false)} data-testid="reindex-incremental">
-          {busy === 'incremental' ? 'Indexing…' : 'Incremental'}
-        </button>
-        <button type="button" className="ks-btn" disabled={busy !== null} onClick={() => run(true)} data-testid="reindex-full">
-          {busy === 'full' ? 'Rebuilding…' : 'Full rebuild'}
-        </button>
-      </div>
-      {result?.ok ? <IndexSummaryView summary={result.value} /> : null}
-      {result && !result.ok ? (
-        <p className="ks-notice" data-tone="danger" role="alert">
-          {result.message}
+    <>
+      <section className="ks-card ks-pods__panel ks-index-panel" aria-label="Re-index">
+        <h2>Index</h2>
+        <p className="ks-muted" data-testid="last-indexed">
+          {lastIndexedAt !== null
+            ? <>Last updated {new Date(lastIndexedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}.</>
+            : status === 'connecting' && !busy
+              ? <>Last updated <span className="ks-skeleton" aria-label="Loading">…</span></>
+              : 'Last updated: Not known.'}
+          {' '}An update reads only what changed. Rebuild reads every file.
         </p>
-      ) : null}
-    </section>
+        {canManage && <div className="ks-pods__row">
+          <button type="button" className="ks-btn" disabled={busy !== null} onClick={() => run(true)} data-testid="reindex-full">
+            {busy === 'full' ? 'Rebuilding…' : 'Rebuild everything'}
+          </button>
+          <button type="button" className="ks-btn" disabled={busy !== null} onClick={() => run(false)} data-testid="reindex-incremental">
+            {busy === 'incremental' ? 'Updating…' : 'Update now'}
+          </button>
+        </div>}
+        {busy ? <div role="status" className="ks-index-loading" aria-label="Updating"><span className="ks-skeleton" /><span className="ks-skeleton" /></div> : summary ? <IndexSummaryView summary={summary} showDetails={false} /> : null}
+        {canManage && !busy && result && !result.ok ? (
+          <p className="ks-notice ks-pods__row" data-tone="danger" role="alert">
+            <strong>Could not update the index</strong> {result.message !== 'Request unavailable' && result.message} <button type="button" className="ks-btn" disabled={busy !== null} onClick={() => run(lastFull)}>Try again</button>
+          </p>
+        ) : null}
+      </section>
+      {(pods.length > 0 || summary) && <CollectionAddresses pods={pods} summary={summary} />}
+    </>
   )
 }
 
@@ -364,11 +396,13 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
   const [summary, setSummary] = useState<KbIndexSummary | null>(null)
   const set = <K extends keyof AttachForm>(key: K, value: AttachForm[K]) => setForm((f) => ({ ...f, [key]: value }))
 
+  const indexFailed = message?.testId === 'attach-index-failed'
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (busy || indexFailed) return
     const built = buildAttachPayload(form)
     if (!built.ok) {
-      setMessage({ tone: 'danger', text: built.message })
+      setMessage({ tone: 'danger', text: built.message, ...(!form.path.trim() && { testId: 'path-required' }) })
       return
     }
     setBusy(true)
@@ -380,89 +414,127 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
       setMessage(out.code === ATTACH_INDEX_FAILED ? { tone: 'warning', text: out.message, testId: 'attach-index-failed' } : { tone: 'danger', text: out.message })
       return
     }
-    setAttachedKind(out.value.pods.find((p) => p.slug === out.value.slug)?.kind ?? null)
-    setMessage({ tone: 'success', text: `Attached ${out.value.slug}.` })
+    const attached = out.value.pods.find(p => p.slug === out.value.slug)
+    setAttachedKind(attached?.kind ?? null)
+    setMessage({ tone: 'success', text: attached ? `After adding ${attached.title}` : 'After adding the collection' })
     setSummary(out.value.index)
     setForm(EMPTY_ATTACH_FORM)
     onAttached?.()
   }
 
+  const missingPath = message?.testId === 'path-required'
+  const duplicate = message?.tone === 'danger' && /already mounted/i.test(message.text)
+  const address = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const input = address.current
+    if (!duplicate || !input) return
+    // A repeated refusal may arrive after the user closed the invalid field.
+    const details = input.closest('details')
+    if (details) details.open = true
+    input.focus({ preventScroll: true })
+    input.scrollIntoView({ block: 'center' })
+  }, [duplicate, message])
+
   const field = (key: 'path' | 'slug' | 'subdir' | 'title' | 'description' | 'group', label: string, placeholder: string, mono = false) => (
     <label className="ks-pods__field">
       <span>{label}</span>
-      <input className={mono ? 'ks-input ks-mono' : 'ks-input'} value={form[key]} placeholder={placeholder} onChange={(e) => set(key, e.target.value)} required={key === 'path'} data-testid={`attach-${key}`} />
+      <input
+        ref={key === 'slug' ? address : undefined}
+        disabled={indexFailed}
+        className={mono ? 'ks-input ks-mono' : 'ks-input'}
+        value={form[key]}
+        placeholder={placeholder}
+        onChange={(e) => {
+          set(key, e.target.value)
+          if ((key === 'path' && missingPath) || (duplicate && (key === 'slug' || key === 'path'))) setMessage(null)
+        }}
+        required={key === 'path'}
+        aria-invalid={(key === 'path' && missingPath) || (key === 'slug' && duplicate)}
+        aria-describedby={key === 'slug' && duplicate ? 'address-error' : undefined}
+        data-testid={`attach-${key}`}
+      />
+      {key === 'slug' && duplicate && <span id="address-error" role="alert" data-testid="attach-message">Address name already used</span>}
+      {key !== 'path' && <span className="ks-muted">Optional</span>}
+      {key === 'path' && helper && <span className="ks-muted">{helper}</span>}
+      {key === 'path' && missingPath && <span role="alert" data-testid="attach-message">{message.text}</span>}
     </label>
   )
 
   return (
-    <section className="ks-card ks-pods__panel" aria-label="Attach a pod">
-      <h2 className="ks-section-label">Attach a pod</h2>
-      {helper ? <p className="ks-muted">{helper}</p> : null}
-      <form className="ks-pods__form" onSubmit={submit} noValidate>
-        {field('path', 'Path', '/srv/pods/globex-site', true)}
-        {field('subdir', 'Subdir (optional)', 'kb', true)}
-        {field('slug', 'Slug (optional)', 'from the pod manifest', true)}
-        {field('title', 'Title (optional)', 'from the pod manifest')}
-        {field('group', 'Group (optional)', 'Clients')}
-        {field('description', 'Description (optional)', 'from the pod manifest')}
-        <label className="ks-pods__field">
-          <span>Kind</span>
-          <select className="ks-select" value={form.kind} onChange={(e) => set('kind', e.target.value as PodKind | '')} data-testid="attach-kind">
-            <option value="">Inferred from slug</option>
-            {POD_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="ks-pods__check">
-          <input type="checkbox" checked={form.read_only} onChange={(e) => set('read_only', e.target.checked)} data-testid="attach-read-only" />
-          <span>Read-only: refuse proposals and renames that would write here</span>
-        </label>
-        {hint ? (
-          <p className="ks-notice" role="note" data-testid="attach-principal-hint">
-            {hint}
-          </p>
-        ) : null}
-        <div className="ks-pods__row">
-          <button type="submit" className="ks-btn ks-btn--primary" disabled={busy} data-testid="attach-submit">
-            {busy ? 'Attaching…' : 'Attach'}
-          </button>
+    <section className="ks-pods__panel" aria-label="Add a collection">
+      <DraftGuard dirty={!indexFailed && JSON.stringify(form)!==JSON.stringify(EMPTY_ATTACH_FORM)} collection description="The new collection is not added yet. Your collection details will be lost."/>
+      <PageActions title="Add a collection" back={{label:'Collections',href:'/pods'}}>
+        {duplicate && <span className="ks-pods__address-error">Address name already used</span>}
+        <StudioLink href="/pods" className="ks-btn">Cancel</StudioLink>
+        <Button variant={indexFailed || duplicate ? 'secondary' : 'ink'} type="submit" form="attach-collection" disabled={busy || indexFailed} data-testid="attach-submit">
+          {busy ? 'Adding…' : 'Add collection'}
+        </Button>
+      </PageActions>
+      {indexFailed && (
+        <div className="ks-notice ks-pods__row" data-tone="warning" role="alert" data-testid="attach-index-failed">
+          <span><strong>Folder attached. First index failed.</strong>{' '}
+            <span className="ks-muted">{message.text.replace('Folder attached. First index failed. ', '')}</span>
+          </span>
+          <StudioLink href="/pods" className="ks-btn">Open Collections</StudioLink>
         </div>
-      </form>
-      {message ? (
-        <p className="ks-notice" data-tone={message.tone} role={message.tone === 'success' ? 'status' : 'alert'} data-testid={message.testId ?? 'attach-message'}>
+      )}
+      <form id="attach-collection" className="ks-pods__form" onSubmit={submit} noValidate>
+        {field('path', 'Folder on your Knowledge server', '/srv/pods/globex-site', true)}
+      {message?.tone === 'danger' && !missingPath && !duplicate ? (
+        <p className="ks-notice" data-tone={message.tone} role="alert" data-testid={message.testId ?? 'attach-message'}>
           {message.text}
         </p>
       ) : null}
-      {summary ? <IndexSummaryView summary={summary} /> : null}
+        {field('title', 'Name', 'From the folder')}
+        {field('subdir', 'Subfolder', 'From the folder', true)}
+        {field('group', 'Group', 'Clients')}
+        <label className="ks-pods__field">
+          <span>Kind</span>
+          <SelectField disabled={indexFailed} aria-label="Collection kind" value={form.kind||'*'} onValueChange={v=>set('kind',v==='*'?'':v as PodKind)} options={[{value:'*',label:'From address name'},...POD_KINDS.map(k=>({value:k,label:KIND_LABEL[k]}))]}/>
+          <span className="ks-muted">From address name, Main, Shared or Personal.</span>
+        </label>
+        {field('description', 'Description', 'From the folder')}
+        <label className="ks-pods__check">
+          <Checkbox disabled={indexFailed} checked={form.read_only} onCheckedChange={value => set('read_only', value === true)} data-testid="attach-read-only" />
+          <span>Read only<br /><span className="ks-muted">Nobody can suggest a change or a new name for documents in it.</span></span>
+        </label>
+        <Disclosure className="ks-pods__addresses" summary="For developers" openOnError>
+          {field('slug', 'Address name', 'From the folder', true)}
+        </Disclosure>
+        {hint ? (
+          <p className="ks-notice" data-tone="warning" role="note" data-testid="attach-principal-hint">
+            <strong>This folder may be outside your access</strong> · {principalPods ? hint : 'Shared and primary access excludes personal collections. Your account needs this folder’s address name.'}
+          </p>
+        ) : null}
+      </form>
+      {summary && message?.tone === 'success' && <section role="status" className="ks-attach-result">
+        <h2 data-testid="attach-message">{message.text}</h2>
+        <IndexSummaryView summary={summary} />
+      </section>}
     </section>
   )
 }
 
 function ConnectCard({ client }: { client: KbClient }) {
-  const [state, setState] = useState<{ data: KbConnectResponse } | { error: Error } | null>(null)
-  useEffect(() => {
-    client.connectSnippets().then(
-      (data) => setState({ data }),
-      (e: unknown) => setState({ error: e instanceof Error ? e : new Error(String(e)) }),
-    )
-  }, [client])
+  const state = useAsync(() => client.connectSnippets(), 'connect')
   return (
-    <section className="ks-card ks-pods__panel" id="connect" aria-label="Connect AI agents">
-      <h2 className="ks-section-label">Connect AI agents</h2>
-      {!state ? <Loading label="Loading snippets…" /> : null}
-      {state && 'data' in state ? <ConnectSnippets data={state.data} /> : null}
-      {state && 'error' in state ? (
+    <section className="ks-pods__panel" id="connect" aria-label="Connect AI agents">
+      {state.status === 'loading' ? <Loading onRetry={state.reload} label="Loading snippets…" /> : null}
+      {state.status === 'ready' ? <ConnectSnippets data={state.data} /> : null}
+      {state.status === 'error' ? (
         state.error instanceof KbHttpError && state.error.status === 403 ? (
-          <p className="ks-notice" data-testid="connect-forbidden">
-            Connection snippets are shown to operators. Ask one to run <code>archway-kb connect claude</code> for you.
-          </p>
+          <div data-testid="connect-forbidden">
+            <p className="ks-notice" data-tone="warning"><strong>An operator can share your connection settings</strong></p>
+            <ConnectionCommand />
+          </div>
         ) : (
-          <ErrorState error={state.error} />
+          <ErrorState error={state.error} onRetry={state.reload} />
         )
       ) : null}
     </section>
   )
+}
+
+export function ConnectionCommand() {
+  return <Disclosure summary="For developers"><pre className="ks-pods__pre">archway-kb connect claude</pre></Disclosure>
 }

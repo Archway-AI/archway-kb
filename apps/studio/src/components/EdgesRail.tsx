@@ -4,13 +4,13 @@ import type { z } from 'zod'
 import { EDGE_KINDS, type KbGraphResponse } from '@archwayai/kb-contract'
 import { StudioLink } from '../kb/navigation.tsx'
 import { uriSegments } from '../kb/paths.ts'
-import { LocalGraphCard, localNeighbourhood } from './LocalGraphCard.tsx'
+import { LocalGraphCard, localNeighbourhood, graphFocusHref } from './LocalGraphCard.tsx'
 
 type Graph = z.infer<typeof KbGraphResponse>
 
 const KIND_LABEL: Record<(typeof EDGE_KINDS)[number], { in: string; out: string }> = {
   governs: { in: 'Governed by', out: 'Governs' },
-  supersedes: { in: 'Superseded by', out: 'Supersedes' },
+  supersedes: { in: 'Replaced by', out: 'Replaces' },
   cites: { in: 'Cited by', out: 'Cites' },
   evidence: { in: 'Evidence from', out: 'Evidence for' },
   related: { in: 'Linked from', out: 'Links to' },
@@ -43,7 +43,12 @@ export function connectionCounts(graph: Graph, uri: string) {
  * Connections: the 1-hop local graph, then typed backlinks (edges that point here) and outbound
  * edges grouped by archway.kb.v1 edge kind. Rendered once per document page.
  */
-export function EdgesRail({ graph, uri }: { graph: Graph; uri: string }) {
+export function EdgesRail({ graph, uri, collection, preview }: {
+  graph: Graph
+  uri: string
+  collection?: string
+  preview?: boolean
+}) {
   const { inbound, outbound } = edgeLists(graph, uri)
 
   const list = (items: EdgeItem[], direction: 'in' | 'out', testId: string) =>
@@ -52,14 +57,14 @@ export function EdgesRail({ graph, uri }: { graph: Graph; uri: string }) {
     ) : (
       group(items).map((g) => (
         <div key={g.kind} className="ks-edges__group">
-          <h4 className="ks-edges__kind">
+          <h4 className="ks-visually-hidden">
             {KIND_LABEL[g.kind][direction]} <span className="ks-dim">{g.items.length}</span>
           </h4>
           <ul>
             {g.items.map((i) => (
               <li key={`${g.kind}:${i.uri}`}>
-                <StudioLink href={`/doc/${uriSegments(i.uri).join('/')}`} data-testid={testId} data-kind={g.kind} title={i.uri}>
-                  {i.title}
+                <StudioLink href={`/doc/${uriSegments(i.uri).join('/')}`} data-testid={testId} data-kind={g.kind} title={KIND_LABEL[g.kind][direction] + ' · ' + i.uri}>
+                  <span className="ks-edge-arrow" aria-hidden>› </span>{i.title}
                 </StudioLink>
               </li>
             ))}
@@ -70,15 +75,23 @@ export function EdgesRail({ graph, uri }: { graph: Graph; uri: string }) {
 
   return (
     <div className="ks-edges" aria-label="Typed edges">
-      <section className="ks-edges__graph">
-        <LocalGraphCard graph={graph} uri={uri} />
+      <details className="ks-edges__graph" data-preview={preview} open={preview}>
+        <summary>Connections</summary>
+        <LocalGraphCard graph={graph} uri={uri} collection={collection ?? uriSegments(uri)[0] ?? 'Not known'} />
+      </details>
+      <StudioLink className="ks-map-link" href={graphFocusHref(uri)} data-testid="view-in-graph"><span aria-hidden>›</span> Open Map</StudioLink>
+      <section>
+        <h3 className="ks-section-label">Linked from</h3>
+        {list(inbound.slice(0, 3), 'in', 'backlink')}
+        {inbound.length > 3 && (
+          <details>
+            <summary><span className="ks-edge-arrow" aria-hidden>› </span>Show {inbound.length - 3} more</summary>
+            {list(inbound.slice(3), 'in', 'backlink')}
+          </details>
+        )}
       </section>
       <section>
-        <h3 className="ks-section-label">Backlinks</h3>
-        {list(inbound, 'in', 'backlink')}
-      </section>
-      <section>
-        <h3 className="ks-section-label">Outbound edges</h3>
+        <h3 className="ks-section-label">Based on</h3>
         {list(outbound, 'out', 'outbound-edge')}
       </section>
     </div>

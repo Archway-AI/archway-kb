@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { createKbClient } from '../src/kb/client.ts'
 import { lensPreset, DEFAULT_LENS_ID } from '../src/kb/lenses.ts'
 import {
-  AS_OF_CAPTION,
   asOfIso,
   checkDocValidityAt,
   diffAsOfHits,
@@ -54,12 +53,12 @@ describe('document validity at an instant', () => {
     expect(notValidText(policy, '2026-07-01T00:00:00Z')).toBeNull()
   })
 
-  it('renders the Reader banner with the caption and a way back', () => {
-    const out = renderToStaticMarkup(createElement(AsOfBanner, { asOf: '2026-05-01T00:00:00Z', doc: policy, onBack: () => {} }))
+  it('keeps the current-text limit in the Reader banner', () => {
+    const out = renderToStaticMarkup(createElement(AsOfBanner, { asOf: '2026-05-01T00:00:00Z', doc: policy }))
     expect(out).toContain('data-valid="false"')
-    expect(out).toContain('Not valid on 2026-05-01')
-    expect(out).toContain(AS_OF_CAPTION)
-    expect(out).toContain('data-testid="doc-as-of-back"')
+    expect(out).toContain('This version was not in force on 1 May')
+    expect(out).toContain('This check uses the current text.')
+    expect(out).not.toContain('Back to current')
   })
 })
 
@@ -76,7 +75,7 @@ describe('now vs then', () => {
       { uri: 'a', title: 'A', nowRank: 1, thenRank: 2, delta: -1 },
     ])
     expect(asOfDiffText(diff)).toBe('+1 entered · -1 left · 2 rank changes')
-    expect(asOfDiffText(diffAsOfHits(now, now))).toBe('+0 entered · -0 left · 0 rank changes')
+    expect(asOfDiffText(diffAsOfHits(now, now))).toBeNull()
   })
 
   it('drops a document whose window had not opened yet (fixture debug search)', async () => {
@@ -104,6 +103,7 @@ describe('Retrieval controls', () => {
     expect(now).toContain('data-testid="as-of-scrubber"')
     expect(now).toMatch(/aria-pressed="true"[^>]*data-testid="as-of-now"/)
     expect(now).toContain('2 changes')
+    expect(now).toContain('Previous change')
     const then = renderToStaticMarkup(createElement(AsOfControl, { value: '2026-03-01', marks, onChange: () => {} }))
     expect(then).toContain('value="2026-03-01"')
     expect(then).toMatch(/disabled=""[^>]*data-testid="as-of-prev"/)

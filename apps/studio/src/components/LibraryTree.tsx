@@ -12,6 +12,7 @@ export interface TreeNode {
   kind: 'pod' | 'lane' | 'folder' | 'doc'
   /** Documents at or under this node. */
   count: number
+  lifecycle?: string
   uri?: string
   children: TreeNode[]
 }
@@ -46,7 +47,7 @@ export function buildLibraryTree(rows: readonly KbDocIndexRow[], opts: { podScop
       at = child(at, path, dir, 'folder')
       chain.push(at)
     }
-    at.children.push({ id: r.uri, label: r.document.title, kind: 'doc', count: 1, uri: r.uri, children: [] })
+    at.children.push({ id: r.uri, label: r.document.title, kind: 'doc', count: 1, lifecycle:r.document.lifecycle, uri: r.uri, children: [] })
     for (const n of chain) n.count++
   }
   const sort = (nodes: TreeNode[]) => {
@@ -77,8 +78,9 @@ export function LibraryTree({ rows, activeUri, podScope, podLabel, onNavigate }:
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const needle = filter.trim().toLowerCase()
-  const shown = useMemo(() => (needle ? rows.filter((r) => r.document.title.toLowerCase().includes(needle) || r.uri.includes(needle)).slice(0, MAX_FILTER_HITS) : rows), [rows, needle])
-  const tree = useMemo(() => buildLibraryTree(shown, { podScope, podLabel }), [shown, podScope, podLabel])
+  const shown = useMemo(() => (needle ? rows.filter(r => (!podScope || r.uri.startsWith(`pod://${podScope}/`)) &&
+    (r.document.title.toLowerCase().includes(needle) || r.uri.toLowerCase().includes(needle))).slice(0, MAX_FILTER_HITS + 1) : rows), [rows, needle, podScope])
+  const tree = useMemo(() => buildLibraryTree(needle ? shown.slice(0, MAX_FILTER_HITS) : shown, { podScope, podLabel }), [shown, podScope, podLabel, needle])
   const active = useMemo(() => ancestorIds(activeUri), [activeUri])
   const isOpen = (id: string) => needle !== '' || opened.has(id) || (active.has(id) && !closed.has(id))
   const toggle = (id: string) => {
@@ -111,15 +113,15 @@ export function LibraryTree({ rows, activeUri, podScope, podLabel, onNavigate }:
               onClick={onNavigate}
               data-testid="tree-doc"
             >
-              {n.label}
+              {n.label} · {n.lifecycle==='superseded'?'Replaced':n.lifecycle}
             </StudioLink>
           </li>
         ) : (
           <li key={n.id} role="treeitem" aria-expanded={isOpen(n.id)} aria-selected={false} className="ks-tree__item">
             <button type="button" className="ks-tree__branch" data-kind={n.kind} style={{ paddingLeft: `${0.25 + depth * 0.75}rem` }} onClick={() => toggle(n.id)} data-testid="tree-branch">
               <ChevronRight aria-hidden="true" size={14} className="ks-tree__chevron" />
-              <span className="ks-tree__label">{n.label}</span>
-              <span className="ks-tree__count">{n.count.toLocaleString()}</span>
+              <span className="ks-tree__label">{n.kind==='lane'?(n.label==='law'?'Rules':'Evidence'):n.label}</span>
+              <span className="ks-tree__count">{n.count.toLocaleString()}<span className="ks-tree__unit"> document{n.count === 1 ? '' : 's'}</span></span>
             </button>
             {isOpen(n.id) ? render(n.children, depth + 1) : null}
           </li>
@@ -131,9 +133,10 @@ export function LibraryTree({ rows, activeUri, podScope, podLabel, onNavigate }:
   return (
     <div className="ks-tree" data-testid="library-tree">
       <label className="ks-visually-hidden" htmlFor="ks-tree-filter">
-        Filter tree
+        Search folders and documents
       </label>
-      <input id="ks-tree-filter" className="ks-input ks-tree__filter" type="search" placeholder="Filter tree…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      <input id="ks-tree-filter" className="ks-input ks-tree__filter" type="search" placeholder="Search folders and documents" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      {needle && shown.length > MAX_FILTER_HITS && <p role="status">Showing the first {MAX_FILTER_HITS} matching documents.</p>}
       {tree.length === 0 ? <p className="ks-dim ks-tree__empty">{needle ? 'No match' : 'No documents'}</p> : render(tree, 0)}
     </div>
   )

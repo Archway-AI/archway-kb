@@ -2,11 +2,12 @@
 
 import { useEffect, useRef } from 'react'
 import { EditorState } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers, highlightActiveLine, tooltips } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { splitFrontmatter } from '../kb/markdown.ts'
+import { foldedRanges, codeFolding, foldEffect, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { autocompletion, completionKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { tags as t } from '@lezer/highlight'
 import type { LintDiagnostic } from '../kb/lint.ts'
@@ -18,7 +19,8 @@ const highlight = HighlightStyle.define([
   { tag: [t.link, t.url], color: 'var(--ds-accent)' },
   { tag: [t.propertyName, t.definition(t.propertyName), t.atom], color: 'var(--ds-muted)' },
   { tag: [t.monospace], fontFamily: 'var(--ds-font-mono)' },
-  { tag: [t.comment, t.meta, t.processingInstruction], color: 'var(--ds-dim)' },
+  { tag: [t.comment, t.meta], color: 'var(--ds-dim)' },
+  { tag: [t.processingInstruction, t.contentSeparator], color: 'var(--ds-foreground)', fontWeight: '400' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strong, fontWeight: '600' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
@@ -34,11 +36,11 @@ const theme = EditorView.theme({
     minHeight: '420px',
     maxHeight: '70vh',
   },
-  '&.cm-focused': { outline: '2px solid var(--ds-focus, var(--ds-foreground))', outlineOffset: '2px' },
+  '&.cm-focused': { outline: 'none', borderColor: 'var(--ds-muted)' },
   '.cm-scroller': { fontFamily: 'var(--ds-font-mono)', fontSize: '13px', lineHeight: '1.6', overflow: 'auto' },
   '.cm-content': { caretColor: 'var(--ds-accent)', padding: '8px 0' },
   '.cm-cursor': { borderLeftColor: 'var(--ds-accent)' },
-  '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--ds-muted, var(--ds-line))', borderRight: '1px solid var(--ds-line)' },
+  '.cm-gutters': { fontFamily: 'var(--ds-font-sans)', fontSize: '12px', backgroundColor: 'transparent', color: 'var(--ds-dim)', borderRight: '1px solid var(--ds-line)' },
   '.cm-activeLine': { backgroundColor: 'var(--ds-subtle)' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--ds-accent-soft)' },
@@ -46,11 +48,26 @@ const theme = EditorView.theme({
   '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline wavy var(--ds-warning)' },
   '.cm-lintRange-info': { backgroundImage: 'none', textDecoration: 'underline wavy var(--ds-accent)' },
   '.cm-tooltip': { backgroundColor: 'var(--ds-card)', border: '1px solid var(--ds-line)', borderRadius: 'var(--ds-radius-md)' },
-  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--ds-font-sans)', fontSize: '13px', maxHeight: '16rem' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--ds-font-sans)', fontSize: '14px', minWidth: 'min(22rem, 80vw)', maxHeight: '16rem' },
   '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '4px 8px' },
-  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--ds-accent-soft)', color: 'var(--ds-foreground)' },
-  '.cm-completionDetail': { fontFamily: 'var(--ds-font-mono)', fontSize: '11px', fontStyle: 'normal', color: 'var(--ds-dim)', marginLeft: '8px' },
+  '.cm-tooltip.cm-tooltip-autocomplete': { border: '1px solid var(--ds-line)', overflow: 'hidden' },
+  '.cm-completionLabel': { fontWeight: '500' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--ds-card)', color: 'var(--ds-foreground)' },
+  '.cm-completionDetail': { fontFamily: 'var(--ds-font-sans)', fontSize: '13px', marginTop: '4px', fontStyle: 'normal', color: 'var(--ds-dim)', marginLeft: '0' },
 })
+
+function hiddenLines(state: EditorState) {
+  const fold = foldedRanges(state).iter()
+  return fold.value && fold.from === 0 ? state.doc.lineAt(fold.to).number - Number(fold.to === state.doc.lineAt(fold.to).from) : 0
+}
+
+export function checkSelection(state: EditorState, from: number, to: number) {
+  const position = (offset: number) => {
+    const prefix = state.sliceDoc().slice(0, offset)
+    return prefix.split(state.lineBreak).join('\n').length
+  }
+  return { anchor: position(from), head: position(to) }
+}
 
 export interface MarkdownEditorHandle {
   select: (from: number, to: number) => void
@@ -60,22 +77,27 @@ export interface MarkdownEditorHandle {
 
 export function MarkdownEditor({
   initialText,
+  bodyFirst = false,
   lint,
   onChange,
   onReady,
+  onFoldChange,
   complete,
 }: {
   initialText: string
+  /** Start a question draft at its heading. Details remain accessible through the form. */
+  bodyFirst?: boolean
   lint: (text: string) => LintDiagnostic[]
   onChange: (text: string) => void
+  onFoldChange?: (lines: number) => void
   onReady?: (handle: MarkdownEditorHandle) => void
   /** Ranked link targets for what follows an open `[[`. Without it, `[[` does nothing special. */
   complete?: (query: string) => WikilinkOption[]
 }) {
   const host = useRef<HTMLDivElement>(null)
-  const latest = useRef({ lint, onChange, onReady, complete })
+  const latest = useRef({ lint, onChange, onReady, onFoldChange, complete })
   useEffect(() => {
-    latest.current = { lint, onChange, onReady, complete }
+    latest.current = { lint, onChange, onReady, onFoldChange, complete }
   })
 
   useEffect(() => {
@@ -86,14 +108,26 @@ export function MarkdownEditor({
       state: EditorState.create({
         doc: initialText,
         extensions: [
-          lineNumbers(),
+          EditorState.lineSeparator.of(initialText.includes('\r\n') ? '\r\n' : '\n'),
+          codeFolding(bodyFirst ? { placeholderDOM: () => document.createElement('span') } : { placeholderText: 'Show file details' }),
+          lineNumbers({ formatNumber(line, state) {
+            const hidden = hiddenLines(state)
+            if (bodyFirst && hidden && line === 1) return '1'
+            return line <= hidden ? '' : String(line - hidden)
+          } }),
           highlightActiveLine(),
           history(),
-          autocompletion({ override: [(ctx: CompletionContext) => wikilinkSource(ctx, latest.current.complete)], icons: false, activateOnTyping: true }),
+          autocompletion({ aboveCursor: true, override: [(ctx: CompletionContext) => wikilinkSource(ctx, latest.current.complete)], icons: false, activateOnTyping: true }),
           keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap]),
           markdown(),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
+          tooltips({
+            tooltipSpace: view => {
+              const { left, right } = view.dom.getBoundingClientRect()
+              return { left: left + 4, right: right - 4, top: 0, bottom: window.innerHeight }
+            },
+          }),
           lintGutter(),
           linter(
             (v): Diagnostic[] => {
@@ -109,16 +143,28 @@ export function MarkdownEditor({
             { delay: 150 }
           ),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) latest.current.onChange(u.state.doc.toString())
+            const hidden = hiddenLines(u.state)
+            if (hidden !== hiddenLines(u.startState)) latest.current.onFoldChange?.(hidden)
+            if (u.docChanged) latest.current.onChange(u.state.sliceDoc())
           }),
           theme,
         ],
       }),
     })
+    const offset = splitFrontmatter(view.state.doc.toString()).bodyOffset
+    const problem = latest.current.lint(initialText).find(d => d.rule === 'frontmatter-yaml')
+    if (problem) {
+      view.dispatch({ selection: checkSelection(view.state, problem.from, problem.from), scrollIntoView: true })
+    } else if (offset > 0) {
+      view.dispatch({
+        effects: foldEffect.of({ from: 0, to: bodyFirst ? offset : offset - 1 }),
+        selection: bodyFirst ? { anchor: offset } : undefined,
+      })
+    }
     latest.current.onReady?.({
       select: (from, to) => {
-        const len = view.state.doc.length
-        view.dispatch({ selection: { anchor: Math.min(from, len), head: Math.min(to, len) }, scrollIntoView: true })
+        const selection = checkSelection(view.state, from, to)
+        view.dispatch({ selection, scrollIntoView: true })
         view.focus()
       },
       replaceAll: (next) => {
@@ -149,6 +195,6 @@ function wikilinkSource(ctx: CompletionContext, complete: ((query: string) => Wi
     from,
     to,
     filter: false,
-    options: options.map((o, i) => ({ label: o.title, detail: o.uri, apply: o.insert, boost: options.length - i, type: 'text' })),
+    options: options.map((o, i) => ({ label: o.title, detail: `${o.collection ?? o.uri.split('/')[2]} · ${o.detail}`, apply: o.insert, boost: options.length - i, type: 'text' })),
   }
 }

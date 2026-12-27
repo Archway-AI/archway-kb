@@ -9,7 +9,7 @@ export function podLabel(base: Pick<Base, 'title' | 'group'>): string {
 }
 
 /** Pod slug -> label for every base; callers fall back to the slug for pods outside the list. */
-export function podLabels(bases: readonly Base[]): Map<string, string> {
+export function podLabels(bases: readonly Pick<Base, 'slug' | 'title' | 'group'>[]): Map<string, string> {
   return new Map(bases.map((b) => [b.slug, podLabel(b)]))
 }
 

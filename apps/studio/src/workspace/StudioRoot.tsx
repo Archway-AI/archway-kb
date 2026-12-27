@@ -1,7 +1,6 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
-import { DsThemeProvider } from '@archwayai/docs-ui/theme-provider'
 import { KbProvider } from '../kb/context.tsx'
 import { HostNavigation, NextNavigation, type HostNavigate } from '../kb/navigation.tsx'
 import { THEME_STORAGE_KEY, parseThemePreference, resolveThemeMode, type ThemeMode, type ThemePreference } from '../kb/theme.ts'
@@ -81,20 +80,16 @@ export interface StudioRootProps {
   children: ReactNode
 }
 
-/**
- * Providers every Studio surface needs: navigation, the archway docs-ui theme and the archway.kb.v1
- * client. Before mount the docs-ui scope roots carry no mode, so the server HTML inherits whatever
- * the blocking theme script put on <html> and never flashes light under a dark page.
- */
+// Let the blocking theme script control first paint. An embed applies mode only within its subtree.
 export function StudioRoot({ apiBaseUrl = '', linkBase = '', mode, location, navigate, shortcuts = true, children }: StudioRootProps) {
   const body = (themeValue: ThemeContextValue, dsMode: ThemeMode | undefined) => {
     const inner = (
       <ThemeContext.Provider value={themeValue}>
-        <DsThemeProvider theme="archway" mode={dsMode} canSwitch={!themeValue.controlled}>
+        <div data-ds-mode={dsMode}>
           <KbProvider apiBaseUrl={apiBaseUrl} linkBase={linkBase} shortcuts={shortcuts}>
             {children}
           </KbProvider>
-        </DsThemeProvider>
+        </div>
       </ThemeContext.Provider>
     )
     return location ? (
