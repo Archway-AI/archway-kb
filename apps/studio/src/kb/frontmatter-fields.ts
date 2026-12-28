@@ -52,6 +52,9 @@ export function writeDrawerFields(text: string, values: Partial<DrawerValues>): 
     else doc.set(k, trimmed)
   }
   const yaml = doc.contents === null || (isMap(doc.contents) && doc.contents.items.length === 0) ? '' : doc.toString({ lineWidth: 0 })
-  const body = split.frontmatter === null ? text.replace(/^\n+/, '') : split.body
-  return `---\n${yaml}---\n${split.frontmatter === null ? '\n' : ''}${body}`
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const body = split.frontmatter === null ? text.slice(bom.length).replace(/^(\r?\n)+/, '') : split.body
+  const head = `---\n${yaml}---\n${split.frontmatter === null ? '\n' : ''}`
+  const crlf = split.frontmatter === null ? text.includes('\r\n') : /^\uFEFF?---[ \t]*\r\n/.test(text)
+  return bom + (crlf ? head.replace(/\r?\n/g, '\r\n') : head) + body
 }

@@ -50,6 +50,7 @@ export interface AgentContext {
 export interface StudioUi {
   agent: boolean
   task?: string
+  treeDocument?: string
   tree: boolean
   shortcuts: boolean | 'account'
 }

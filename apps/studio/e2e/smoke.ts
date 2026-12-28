@@ -182,7 +182,7 @@ async function reader(page: Page) {
   const props = await page.locator('[data-testid="meta-chips"]').innerText()
   check(
     'reader: document properties',
-    ['Status', 'Owner', 'In force since', 'Until', 'Who can see it', 'Collection', 'Classification'].every((k) => props.includes(k)),
+    ['Status', 'Owner', 'In force since', 'Until', 'Who sees it', 'Collection', 'Classification'].every((k) => props.includes(k)),
     props.replace(/\s+/g, ' ')
   )
   check('Reader does not infer a replacement date from the next version', !(await page.getByTestId('supersession-banner').innerText()).includes('replaced on'), 'No recorded end date')
@@ -286,9 +286,8 @@ async function newDocument(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 })
   await open(page, '/new', '[data-testid="new-title"]')
   await page.getByTestId('new-folder').fill('policies')
-  await page.locator('.cm-lineNumbers').waitFor()
-  const numbers = await page.locator('.cm-lineNumbers').innerText()
-  check('Visible body starts at one', /1\s+2\s+3/.test(numbers), numbers)
+  await page.locator('.ks-writing .cm-content').waitFor()
+  check('Write presents a text card without line numbers', !await page.locator('.cm-lineNumbers').isVisible(), 'New document')
   await page.getByTestId('new-title').fill('Release Policy v2')
   check('Duplicate address marks the folder and blocks filing', await page.getByTestId('new-folder').getAttribute('aria-invalid') === 'true' && await page.getByTestId('new-submit').isDisabled(), 'Existing document')
   await page.getByTestId('new-title').fill('Holiday freeze window')
@@ -448,8 +447,11 @@ async function retrieval(page: Page) {
   const tokens = page.locator('[data-testid="context-tokens"]')
   await tokens.waitFor()
   check('preview explains own access', await page.getByText(/Uses your access across collections/).isVisible(), 'preview scope')
+  const room = page.getByRole('slider', { name: 'Room' })
+  check('Room has one visible bar', await page.locator('.ks-pack aside :is(.ks-meter, input[type=range]):visible').count() === 1, 'Preview')
+  check('Room slider matches the selected budget', await room.isVisible() && await room.getAttribute('aria-valuetext') === '4,000 tokens', 'Preview')
   const text = (await tokens.innerText()).replace(/\s+/g, ' ')
-  check('retrieval: hydrate context pack with token count', /\d[\d,]* tokens used/.test(text) && await page.getByText('Room for 4,000 tokens').isVisible(), text)
+  check('retrieval: hydrate context pack with token count', /\d[\d,]* tokens used/.test(text) && await page.getByRole('heading', { name: 'Room for 4,000 tokens' }).isVisible(), text)
 }
 
 async function health(page: Page) {
@@ -466,6 +468,7 @@ async function health(page: Page) {
     !await page.getByTestId('links-breakdown').count() && !await page.locator('.ks-health__held').count(), 'Before showing rows')
   await page.getByText('Show all anyway').click()
   await page.getByTestId('links-breakdown').waitFor({ state: 'attached' })
+  if (!await page.getByTestId('open-in-graph').isVisible()) await page.locator('.ks-more-queues > summary').click()
   check('Showing the queue restores the map', await page.getByTestId('open-in-graph').isVisible(), 'After showing rows')
   await page.unroute('**/v1/kb/docs')
   await open(page, '/health', '[data-testid="queue-meta"]')
@@ -505,7 +508,7 @@ async function health(page: Page) {
     )
   }
   check('health: eight saved queues plus orphans', total === 9, `${total} queue rows`)
-  await page.locator('.ks-more-queues summary').first().click()
+  await page.locator('.ks-more-queues > summary').first().click()
   await page.getByTestId('queue-missing-tldr').click()
   await page.waitForURL((u) => u.searchParams.get('queue') === 'missing-tldr', { timeout: 5000 })
   check('health: queue in the URL', true, page.url())
@@ -522,7 +525,7 @@ async function editor(page: Page) {
   const status = await page.locator('[data-testid="frontmatter-status"]').innerText()
   await page.getByText('More', { exact: true }).first().click()
   check('editor: live frontmatter schema validation', /valid/i.test(status) && !/invalid/i.test(status), status.replace(/\s+/g, ' '))
-  await page.locator('.cm-foldPlaceholder').click()
+  await page.getByTestId('source-toggle').click()
   const source = await page.locator('[data-testid="editor"] .cm-content').innerText()
   const composed = await page.locator('[data-testid="editor-source-composed"]').count()
   const derived = source.match(/^(id|pod_id|lane|path):/gm) ?? []
@@ -539,7 +542,7 @@ async function editor(page: Page) {
     .locator('[data-testid="lint-diagnostic"]', { hasText: /restricted collection/i })
     .first()
     .waitFor({ timeout: 5000 })
-  const lastLine = (await page.locator('.cm-lineNumbers').innerText()).trim().split(/\s+/).at(-1)
+  const lastLine = await page.locator('.cm-lineNumbers .cm-gutterElement').last().textContent()
   check('Checks match the folded editor gutter', (await page.getByTestId('lint-diagnostic').first().innerText()).includes('Line ' + lastLine), 'Line ' + lastLine)
   const disabled = await page.locator('[data-testid="propose-update"]').isDisabled()
   await page.getByText('More', { exact: true }).first().click()
@@ -548,7 +551,7 @@ async function editor(page: Page) {
   check('editor: inline lint blocks a cross-pod link', disabled, `pod-boundary diagnostic shown; propose disabled=${disabled}`)
 
   await open(page, '/edit/archway/law/policies/release-policy-v2.md', '[data-testid="editor"] .cm-content')
-  await page.locator('.cm-foldPlaceholder').click()
+  await page.getByTestId('source-toggle').click()
   const raw = await page.locator('[data-testid="editor"] .cm-content').innerText()
   await page.getByTestId('propose-rationale').fill('Clarify the release window.')
   const button = page.getByRole('button', { name: /send for review/i })
@@ -558,7 +561,7 @@ async function editor(page: Page) {
     button.click({ timeout: 5000 }),
   ])
   await page.getByTestId('proposal-result').waitFor({ timeout: 5000 })
-  check('Filing confirms the review request', await page.getByText('Release Policy v2 sent for review', { exact: true }).count() > 0, 'Confirmation')
+  check('Filing confirms the review request', await page.getByText('Release Policy v2 is sent for review', { exact: true }).count() > 0, 'Confirmation')
   check(
     'editor: propose update files a source without scope:',
     !/^scope:/m.test(raw) && enabled && response.status() === 201,
@@ -697,6 +700,17 @@ async function graphModes(page: Page) {
   await open(page, '/graph?mode=cluster', '[data-testid="graph-canvas"]')
   await page.waitForTimeout(400)
   const placed = Number((await page.locator('[data-testid="graph-canvas"]').getAttribute('data-labels')) ?? '0')
+  const canvas = page.getByTestId('graph-canvas')
+  const allNodes = await canvas.getAttribute('aria-label')
+  await page.locator('#ks-graph-search').fill('Release Policy v2')
+  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByTestId('inspector-open').waitFor()
+  const focusedCount = (await canvas.getAttribute('aria-label'))?.split(' ')[3]
+  await canvas.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  check('Find labels every direct neighbour in the sample', await canvas.getAttribute('data-labels') === focusedCount, focusedCount ?? 'Missing count')
+  check('Find focuses the map on direct connections', await canvas.getAttribute('aria-label') !== allNodes, 'Focused map')
+  await page.getByRole('button', { name: 'Fit', exact: true }).click()
+  check('Fit restores all documents', await canvas.getAttribute('aria-label') === allNodes, 'Full map')
   check('graph: cluster map places labels', placed > 0, `${placed} labels placed without overlap`)
   const totals = await page.locator('[data-testid="graph-totals"]').innerText()
   const kpis = await page.locator('.ks-kpi').count()
@@ -748,14 +762,23 @@ async function healthToGraph(page: Page) {
   await open(page, '/health?queue=broken-links', '[data-testid="queue-meta"][data-queue="broken-links"]')
   const breakdown = page.getByTestId('links-breakdown')
   await breakdown.waitFor({ state: 'attached' })
-  await page.locator('.ks-health summary').filter({ hasText: 'For developers' }).click()
+  check('Links breakdown is visible before opening developer information', await breakdown.isVisible(), 'Health')
   await breakdown.waitFor({ timeout: 5000 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByTestId('health-summary').getByRole('tab').nth(2).waitFor({ state: 'detached' })
+  check('Phone keeps the link and summary queues in view', await page.getByTestId('health-summary').getByRole('tab').count() === 2, 'Health')
+  await page.locator('.ks-more-queues > summary').click()
+  check('Phone keeps map and additional queues in More', await page.getByTestId('open-in-graph').isVisible() &&
+    await page.getByTestId('queue-long-drafts').isVisible(), 'Health')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1440, height: 900 })
   const head = (await breakdown.locator('thead').innerText()).replace(/\s+/g, ' ')
   check(
     'health: lens-honest links breakdown (operator)',
     (await breakdown.getAttribute('data-operator')) === 'true' && /Missing.*Hidden.*Held back.*Incorrectly formatted/.test(head),
     head
   )
+  if (!await page.getByTestId('health-view').isVisible()) await page.locator('.ks-more-queues > summary').click()
   const held = page.getByRole('table', { name: 'Linked files held back' })
   await held.waitFor({ timeout: 5000 })
   check('health: held files remain available below the queue',
@@ -808,7 +831,7 @@ async function libraryPreview(page: Page) {
   )
   const ys = controls.map((box) => box?.y ?? -100)
   const [searchY, filterY, viewY, collectionY] = ys as [number, number, number, number]
-  check('New document is outlined beside preview', await page.getByTestId('new-document').evaluate(el => {
+  check('New document is outlined beside preview', await page.getByRole('link', { name: 'New document', exact: true }).evaluate(el => {
     const style = getComputedStyle(el)
     return style.backgroundColor !== getComputedStyle(document.querySelector('[data-testid=preview-open]')!).backgroundColor &&
       style.borderTopColor !== 'rgba(0, 0, 0, 0)'
@@ -823,6 +846,10 @@ async function libraryPreview(page: Page) {
     width <= 520 && /^\d/.test(inbound) && focused === 'library-preview',
     `width ${Math.round(width)}px; links in ${inbound}; focus on ${focused}`
   )
+  await page.getByTestId('browse-button').click()
+  const selected = page.locator('.ks-tree__doc[aria-current]')
+  check('Folders opens to the previewed document', await selected.getAttribute('href') === path, 'Selected document')
+  await page.keyboard.press('Escape')
   await page.locator('[data-testid="library-preview"]').nth(1).focus()
   await page.keyboard.press('p')
   await pop.waitFor()
@@ -921,9 +948,14 @@ async function editorAuthoring(page: Page) {
   await page.keyboard.type('\n\nSee [[deploy check')
   const option = page.locator('.cm-tooltip-autocomplete li', { hasText: 'Deploy Checklist' }).first()
   await option.waitFor({ timeout: 5000 })
+  // CodeMirror ignores Enter for 75 ms after the completion list opens.
+  await page.waitForTimeout(100)
   await page.keyboard.press('Enter')
-  const text = await page.locator('[data-testid="editor"] .cm-content').innerText()
-  check('editor: [[ completes to a pod:// wikilink', text.includes(`[[${DEPLOY_URI}|Deploy Checklist]]`), text.split('\n').slice(-1)[0] ?? '')
+  const link = `See [[${DEPLOY_URI}|Deploy Checklist]]`
+  const completed = page.locator('[data-testid="editor"] .cm-line').filter({ hasText: link })
+  await completed.waitFor()
+  const text = await completed.textContent() ?? ''
+  check('editor: [[ completes to a pod:// wikilink', text === link, text)
 
   await page.getByTestId('frontmatter-open').click()
   await page.getByTestId('frontmatter-drawer').waitFor()
@@ -941,7 +973,7 @@ async function editorAuthoring(page: Page) {
   const content = page.locator('[data-testid="editor"] .cm-content')
   await content.focus()
   await page.keyboard.press('ControlOrMeta+Home')
-  if (await page.locator('.cm-foldPlaceholder').isVisible()) await page.locator('.cm-foldPlaceholder').click()
+  if (await page.locator('.ks-writing').isVisible()) await page.getByTestId('source-toggle').click()
   await content.getByText('scope: team:release', { exact: true }).waitFor()
   const frontmatter = await content.innerText()
   await page.keyboard.press('ControlOrMeta+End')
@@ -1054,7 +1086,7 @@ async function proposalsTriage(page: Page) {
   await dialog.locator('.ks-changes').first().waitFor()
   check(
     'Batch compares each target',
-    (await dialog.locator('.ks-changes').count()) === 3 && (await dialog.locator('.ks-batch-scroll > details[open]').count()) === 3,
+    (await dialog.locator('.ks-changes').count()) === 3 && (await dialog.locator('.ks-batch-scroll > article').count()) === 3,
     'All changes expanded'
   )
   await page.keyboard.press('Escape')
@@ -1155,10 +1187,9 @@ async function telemetry(page: Page) {
 
   const firstLine = page.locator('.cm-content .cm-line').first()
   await firstLine.waitFor()
-  check('Answer starts at the question heading', await firstLine.innerText() === '# ' + firstQuery &&
-    (await page.locator('.cm-lineNumbers').innerText()).trim().startsWith('1'), 'Heading and first line number')
-  await page.locator('.ks-newdoc__uri summary').click()
-  await page.getByRole('button', { name: 'Show file details' }).click()
+  check('Answer starts at the question heading', (await page.locator('.cm-content').innerText()).trimStart().split('\n')[0] === firstQuery &&
+    !await page.locator('.cm-lineNumbers').isVisible(), 'Heading without source marks')
+  await page.getByTestId('source-toggle').click()
   check('Answer metadata remains editable', (await firstLine.innerText()).startsWith('---'), 'Raw source')
 
   await open(page, '/retrieval?tab=telemetry', '[data-testid="telemetry-event"]')
@@ -1217,11 +1248,12 @@ async function day0(page: Page) {
   await page.getByTestId('day0-recall-run').click()
   const hit = page.getByTestId('day0-recall-hit')
   await hit.waitFor({ timeout: 10_000 })
+  check('Done waits for Continue', await page.getByTestId('day0-step-done').locator('.ks-day0setup__num').innerText() === '5', 'Step still ahead')
   const hitText = (await hit.innerText()).replace(/\s+/g, ' ')
   await page.getByRole('button', {name:'Continue', exact:true}).click()
   await page.getByTestId('day0-live').waitFor({ timeout: 10_000 })
   const after = await doneAt()
-  check('day0: recall check completes the checklist', /^First result\s*● Found .+/.test(hitText) && (await page.getByText(/On this computer/).count()) > 0 && after.endsWith('done=true'), `${hitText}; ${after}`)
+  check('day0: recall check completes the checklist', /^First result\s*Found\s+.+/.test(hitText) && (await page.getByText(/On this computer/).count()) > 0 && after.endsWith('done=true'), `${hitText}; ${after}`)
 
   await open(page, '/pods', '[data-testid="pod-group"]')
   const groups = await page.getByTestId('pod-group').count()
@@ -1307,7 +1339,7 @@ async function layoutStates(_page: Page, browser: Browser) {
     await open(page, '/health', '.ks-health__held')
     const health = await page.locator('.ks-health').innerText()
     check('Health names reported destinations', /Catalog gone \d+/i.test(await page.locator('.ks-health__table').innerText()), 'Broken links')
-    check('Link report caption has space inside the frame', await page.locator('.ks-health__breakdown caption').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft) >= 8 && parseFloat(getComputedStyle(el).paddingTop) >= 8), 'Caption')
+    check('Links breakdown heading precedes the table', await page.locator('#links-breakdown-title + .ks-health__totals table').isVisible(), 'Breakdown')
     check('Held links fit above the limit without inner scrolling', await page.locator('.ks-health__held').evaluate(el =>
       el.scrollHeight === el.clientHeight && el.querySelector('tbody')!.getBoundingClientRect().bottom <= el.querySelector('tfoot')!.getBoundingClientRect().top
     ), 'Held files')
@@ -1372,6 +1404,7 @@ async function layoutStates(_page: Page, browser: Browser) {
     await page.getByTestId('rename-preview').click()
     await page.getByTestId('rename-summary').waitFor()
     await page.getByTestId('rename-change').filter({ hasText: /Links, line/i }).first().waitFor({ timeout: 5000 })
+    check('Rename explains link visibility', await page.getByText('Knowledge checked only the links it can read.', { exact: true }).isVisible(), 'Preview scope')
     check('Rename shows the section for body links', await page.getByTestId('rename-change').filter({ hasText: /Links, line/i }).count() > 0, 'Source sections')
     check('Rename collects raw changes in one disclosure',
       await page.locator('.ks-rename details').count() === 1 && await page.locator('.ks-rename details pre').count() > 0,
@@ -1427,7 +1460,15 @@ async function layoutStates(_page: Page, browser: Browser) {
     await page.getByTestId('attach-submit').click()
     const warning = await page.getByTestId('attach-index-failed').innerText()
     check('First index failure shows the cause and prevents duplicate attachment', warning.includes('Fix the heading in intro.md') && await page.getByTestId('attach-submit').isVisible() && await page.getByTestId('attach-submit').isDisabled(), warning)
-    check('Index recovery precedes the form', await page.locator('[role=alert]:has(~ #attach-collection)').getByText('Open Collections').isVisible(), 'Recovery link')
+    const recovery = page.locator('#attach-collection > [role=alert]:last-child')
+    const link = recovery.getByRole('link', { name: 'Open Collections', exact: true })
+    check('Index recovery stays visible below the fields', await link.isVisible() && await link.getAttribute('href') === '/pods' &&
+      await recovery.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const fields = el.parentElement!.querySelectorAll('input, textarea, button, summary')
+        return box.top >= 0 && box.bottom <= innerHeight && Array.from(fields).every(field =>
+          !field.checkVisibility() || field.getBoundingClientRect().bottom <= box.top)
+      }), warning)
     check('Attached folder details remain readable and locked', await page.getByTestId('attach-path').isVisible() && await page.getByTestId('attach-path').isDisabled(), 'Index failed')
     await page.unrouteAll()
     await page.setViewportSize({ width: 390, height: 844 })
@@ -1470,8 +1511,8 @@ async function reviewStates(_page: Page, browser: Browser) {
   await page.locator('[data-testid=queue-meta][data-queue=broken-links]').waitFor()
   check('Scoped Home count follows See them', await page.getByTestId('queue-meta').getAttribute('data-rows') === broken.split(' ')[0], broken)
   await open(page, '/library', '[data-testid=library-count]')
-  const create = page.getByTestId('new-document')
-  check('New document is primary without preview', await create.evaluate(el => el.classList.contains('ks-btn--primary')), 'Library')
+  const create = page.getByRole('link', { name: 'New document', exact: true })
+  check('New document is primary without preview', await create.evaluate(el => el.classList.contains('aui-frame-button--primary')), 'Library')
   await page.setViewportSize({ width: 390, height: 844 })
   const search = page.getByLabel('Search documents')
   const width = (await search.boundingBox())?.width ?? 0
@@ -1504,18 +1545,20 @@ async function reviewStates(_page: Page, browser: Browser) {
     await page.route('**/v1/kb/docs', route => route.fulfill({ status, json: { error: { code: 'denied', message: 'This access key cannot read Knowledge.' } } }))
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, '/library', '.ks-library-failure [role=alert]')
-    check('Locked library with access key status ' + status, await create.isDisabled() &&
+    check('Locked library with access key status ' + status, !await create.count() &&
+      await page.getByRole('button', { name: 'New document', exact: true }).isDisabled() &&
       await page.getByText('Library —', { exact: true }).isVisible() && await page.getByText('Proposals —', { exact: true }).isVisible(), 'Counts unavailable')
     await page.unroute('**/v1/kb/docs')
   }
   await page.setViewportSize({ width: 390, height: 844 })
   let partial = true
+  let populated = false
   await page.route('**/v1/kb/proposals*', async route => {
     if (new URL(route.request().url()).searchParams.get('cursor') === '25') {
       return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Refresh the inbox.' } } })
     }
     const json = await (await route.fetch()).json()
-    await route.fulfill({ json: { ...json, proposals: [], next_cursor: partial ? '25' : null } })
+    await route.fulfill({ json: { ...json, proposals: populated ? json.proposals.filter((p: { status: string }) => p.status === 'open').slice(0, 2) : [], next_cursor: partial ? '25' : null } })
   })
   await open(page, '/proposals', '[data-testid=tab-open]')
   const inbox = await page.locator('body').innerText()
@@ -1523,6 +1566,13 @@ async function reviewStates(_page: Page, browser: Browser) {
   await page.getByTestId('proposals-load-more').click()
   await page.getByText('Refresh the inbox.').waitFor()
   check('Failed inbox page offers Retry', await page.getByTestId('proposals-load-more').innerText() === 'Try again', 'Cursor retained')
+  for (const tab of ['open', 'accepted', 'declined', 'withdrawn', 'all']) {
+    check(`Incomplete inbox omits unknown ${tab} count`, !/\d/.test(await page.getByTestId(`tab-${tab}`).innerText()), 'More pages remain')
+  }
+  populated = true
+  await open(page, '/proposals', '[data-testid=proposal-item]')
+  check('Partial inbox shows a lower bound', /2\+/.test(await page.getByTestId('tab-open').innerText()), 'More pages remain')
+  populated = false
   partial = false
   await open(page, '/proposals', '[data-testid=tab-open]')
   check('Empty inbox directs to past decisions', (await page.locator('body').innerText()).replace(/\s+/g, ' ').includes('No open proposals Open Accepted or Declined to see past decisions.'), 'Complete Open tab')
@@ -1670,7 +1720,7 @@ async function failedReads(_page: Page, browser: Browser) {
 
 async function menuFocus(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 })
-  await open(page, '/health', '.ks-more-queues summary')
+  await open(page, '/health', '.ks-more-queues > summary')
   const menu = page.locator('.ks-more-queues')
   const trigger = menu.locator('summary')
   await trigger.click()
@@ -1760,16 +1810,20 @@ async function reviewWarnings(_page: Page, browser: Browser) {
         return el === document.activeElement && el.getBoundingClientRect().top >= 0 &&
           !!error && error.getBoundingClientRect().bottom <= innerHeight
       }), 'Address name')
-      check('Duplicate address is named beside Add collection', await page.getByTestId('attach-submit').locator('..').getByText('Address name already used').isVisible(), String(width))
+      check('Duplicate address is named in the form beside the invalid field', await page.locator('#attach-collection [role=alert][data-tone=danger]').getByText('Address name already used').isVisible(), String(width))
       await slug.fill('new-name')
       check('Editing the address clears its error', !await page.getByTestId('attach-message').count(), 'Add collection')
     }
     await open(page, '/proposals', '[data-testid=accept]')
     await page.getByTestId('proposal-item').filter({ hasText: 'Two Friday' }).first().click()
-    const comparison = await page.locator('.ks-changes').first().boundingBox()
-    const removal = await page.getByText(/Removes 1 line from the current document/).boundingBox()
-    check('Removal count precedes the visible comparison', !!comparison && !!removal && removal.y + removal.height <= comparison.y, 'Single change')
-    check('Decided tab names its subset', (await page.getByTestId('tab-all').innerText()).includes('Decided'), 'Proposals')
+    const positions = await page.getByText(/Removes 1 line from the current document/).evaluate((count) => {
+      const comparison = document.querySelector('.ks-changes')?.getBoundingClientRect()
+      const removal = count.getBoundingClientRect()
+      return { bottom: removal.bottom, height: removal.height, top: comparison?.top, comparisonHeight: comparison?.height }
+    })
+    check('Removal count precedes the visible comparison', positions.height > 0 && !!positions.comparisonHeight && positions.top !== undefined && positions.bottom <= positions.top, JSON.stringify(positions))
+    const archive = (await page.getByTestId('tab-all').innerText()).replace(/\s+/g, ' ').trim()
+    check('All decisions tab names and counts the entire archive', archive === 'All 3', archive)
     await page.route('**/v1/kb/proposals/*/decision', route => route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Already decided' } } }))
     await page.getByRole('button', { name: 'Review several' }).click()
     await page.getByTestId('accept-all-clean').first().click()
@@ -1786,32 +1840,250 @@ async function reviewWarnings(_page: Page, browser: Browser) {
   }
 }
 
-async function stableLayout(page: Page) {
-  await page.setViewportSize({ width: 390, height: 844 })
-  const gate = Promise.withResolvers<void>()
-  await page.route('**/v1/kb/docs', async route => {
-    await gate.promise
-    await route.continue()
-  }, { times: 1 })
-  const top = () => page.getByTestId('pod-card').first().evaluate(el => el.getBoundingClientRect().top)
-  let before: number
+async function archivePages(page: Page) {
+  const path = '**/v1/kb/proposals*'
+  await page.route(path, async route => {
+    const url = new URL(route.request().url())
+    const json = await (await route.fetch({ url: url.origin + url.pathname })).json()
+    const last = url.searchParams.has('cursor')
+    const proposals = ['open', 'accepted', 'declined', 'withdrawn'].map(status =>
+      json.proposals.filter((p: { status: string }) => p.status === status)[0])
+    await route.fulfill({ json: { ...json, proposals: last ? proposals.slice(2) : proposals.slice(0, 2), next_cursor: last ? null : '2' } })
+  })
   try {
-    await open(page, '/', '[data-testid=attention-proposals]')
-    await page.getByTestId('pod-card').first().waitFor()
-    await page.evaluate(() => document.fonts.ready)
-    check('Pending Home shows just the known change and no totals', await page.locator('.ks-review-row').count() === 1 &&
-      !await page.getByTestId('home-dek').count(), 'Home')
-    const gap = await page.locator('.ks-attention').evaluate(el =>
-      el.nextElementSibling!.getBoundingClientRect().top - el.getBoundingClientRect().bottom)
-    check('Pending Home keeps the normal collection gap', Math.abs(gap - 16) < 1, String(gap))
-    before = await top()
+    await open(page, '/proposals', '[data-testid=proposal-item]')
+    await page.getByTestId('tab-all').click()
+    check('All explains its three statuses', await page.getByText('Accepted, declined and withdrawn proposals.', { exact: true }).isVisible(), 'Archive')
+    await page.getByTestId('proposals-load-more').click()
+    await page.getByTestId('proposals-load-more').waitFor({ state: 'detached' })
+    for (const status of ['open', 'accepted', 'declined', 'withdrawn', 'all']) {
+      const tab = page.getByTestId('tab-' + status)
+      await tab.click()
+      const rows = await page.getByTestId('proposal-item').evaluateAll(items => items.map(el => el.dataset.status).sort().join())
+      const expected = status === 'all' ? 'accepted,declined,withdrawn' : status
+      check('Complete tab matches rows ' + status, rows === expected &&
+        (await tab.innerText()).replace(/\s/g, '').toLowerCase() === status + expected.split(',').length, rows)
+    }
   } finally {
-    gate.resolve()
+    await page.unroute(path)
   }
-  await page.getByTestId('attention-broken').waitFor()
-  await page.getByTestId('home-dek').waitFor()
-  const after = await top()
-  check('Home collection stays under the pointer', Math.abs(after - before) < 1, before + ' → ' + after)
+}
+
+async function partialSort(page: Page) {
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize(viewport)
+    await open(page, '/health?queue=broken-links' + (viewport.width === 390 ? '&view=table' : ''), '.ks-health__table tbody tr')
+    const table = page.locator('.ks-health__table table')
+    const top = (await table.boundingBox())!.y
+    for (const text of ['107 of 1,500 documents', 'Sorts the loaded rows']) {
+      const box = await page.getByText(text, { exact: true }).filter({ visible: true }).evaluateAll(nodes => nodes.find(el => getComputedStyle(el).clipPath === 'none')?.getBoundingClientRect().toJSON())
+      check(text + ' above table ' + viewport.width, !!box && box.y + box.height <= top, JSON.stringify(box))
+    }
+  }
+}
+
+async function writeBoundary(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const content = page.locator('.cm-content')
+  // innerText inserts an extra newline for each empty CodeMirror line.
+  const source = () => content.locator('.cm-line').allTextContents().then(lines => lines.join('\n'))
+  const toggle = page.getByTestId('source-toggle')
+  for (const key of ['Home', 'Meta+ArrowUp']) {
+    await open(page, V2.replace('/doc/', '/edit/'), '.ks-writing .cm-content')
+    await toggle.click()
+    const original = await source()
+    const start = original.indexOf('\n---\n') + 5
+    await toggle.click()
+    await content.focus()
+    await page.keyboard.press(key)
+    if (key === 'Home') await page.keyboard.press('Backspace')
+    else await page.keyboard.insertText('Body')
+    await toggle.click()
+    const expected = key === 'Home' ? original : original.slice(0, start) + 'Body' + original.slice(start)
+    check('Write protects details after ' + key, start > 4 && (await source()) === expected, key)
+    await content.focus()
+    await page.keyboard.press('Meta+ArrowUp')
+    await page.keyboard.insertText('Source')
+    check('Source can edit the first line after ' + key, (await source()).startsWith('Source---'), key)
+    await page.keyboard.press('Meta+z')
+    await toggle.click()
+    if (key === 'Meta+ArrowUp') await page.keyboard.press('Meta+z')
+    await toggle.click()
+    check('Undo restores the original source after ' + key, await source() === original, key)
+  }
+  for (const end of ['\n', '\r\n']) for (const bom of ['', '\uFEFF']) {
+    const original = bom + ['---', 'title: Book', '---'].join(end)
+    const raw = '**/v1/kb/docs/*/raw'
+    await page.route(raw, async route => {
+      await route.fulfill({ json: { ...await (await route.fetch()).json(), markdown: original } })
+    })
+    await open(page, V2.replace('/doc/', '/edit/'), '.ks-writing .cm-content')
+    await content.focus()
+    const session = await page.context().newCDPSession(page)
+    await session.send('Input.imeSetComposition', { text: 'Draft', selectionStart: 5, selectionEnd: 5 })
+    await session.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+    await toggle.click()
+    check('Cancelled input preserves the delimiter ' + JSON.stringify(end) + (bom ? ' BOM' : ''),
+      (await source()).replaceAll('\n', end) === original, await source())
+    await toggle.click()
+    await content.focus()
+    await session.send('Input.imeSetComposition', { text: 'He', selectionStart: 2, selectionEnd: 2 })
+    await session.send('Input.insertText', { text: 'Hello' })
+    await session.detach()
+    await page.unroute(raw)
+    await toggle.click()
+    check('Write separates the first body line ' + JSON.stringify(end) + (bom ? ' BOM' : ''),
+      (await source()).replaceAll('\n', end) === original + end + 'Hello', await source())
+  }
+}
+
+async function writeHistory(page: Page) {
+  const raw = '**/v1/kb/docs/*/raw'
+  const original = '\uFEFF---\ntitle: Book\ntype: policy\nauthority: founder\n---\nBody'
+  const toggle = page.getByTestId('source-toggle')
+  const content = page.locator('.cm-content')
+  await page.route(raw, async route => {
+    await route.fulfill({ json: { ...await (await route.fetch()).json(), markdown: original } })
+  })
+  try {
+    await open(page, V2.replace('/doc/', '/edit/'), '.ks-writing .cm-content')
+    const typed = original + '!'
+    const applied = typed.replace('Book', 'New title')
+    const edited = applied.replace('New title', 'New title revised')
+    const verify = async (step: string, expected: string) => {
+      const hidden = await page.locator('.ks-writing').isVisible() && !(await content.innerText()).includes('title:')
+      await toggle.click()
+      const actual = (await content.locator('.cm-line').allTextContents()).join('\n')
+      check('Write history ' + step, hidden && actual === expected, JSON.stringify(actual))
+      await toggle.click()
+    }
+    await content.focus()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.insertText('!')
+    await page.getByTestId('frontmatter-open').click()
+    await page.getByTestId('fm-title').fill('New title')
+    await page.getByTestId('fm-apply').click()
+    await page.getByTestId('frontmatter-drawer').waitFor({ state: 'hidden' })
+    await verify('Apply', applied)
+    await toggle.click()
+    await content.getByText('title: New title', { exact: true }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.insertText(' revised')
+    await toggle.click()
+    await verify('Source', edited)
+    for (const [i, expected] of [applied, typed, original, typed, applied, edited].entries()) {
+      await content.focus()
+      await page.keyboard.press(i < 3 ? 'ControlOrMeta+z' : 'ControlOrMeta+Shift+z')
+      await verify((i < 3 ? 'Undo ' : 'Redo ') + (i % 3 + 1), expected)
+    }
+  } finally {
+    await page.unroute(raw)
+  }
+}
+
+async function proposalLayout(page: Page) {
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize(viewport)
+    const gate = Promise.withResolvers<void>()
+    const path = '**/v1/kb/proposals*'
+    await page.route(path, async route => {
+      await gate.promise
+      await route.fulfill({ json: { ...await (await route.fetch()).json(), proposals: [], next_cursor: null } })
+    })
+    try {
+      await open(page, '/', '[data-testid=attention-broken]')
+      await page.evaluate(() => document.fonts.ready)
+      const top = () => page.getByTestId('pod-card').first().evaluate(el => el.getBoundingClientRect().top)
+      const before = await top()
+      gate.resolve()
+      await page.locator('.ks-review-row[aria-hidden]').waitFor({ state: 'detached' })
+      const after = await top()
+      check('Empty inbox keeps Home steady ' + viewport.width, Math.abs(before - after) < 1 &&
+        await page.getByText('No open proposals').isVisible(), before + ' → ' + after)
+      await page.route('**/v1/kb/docs', async route => route.fulfill({ json: { ...await (await route.fetch()).json(), docs: [] } }), { times: 1 })
+      await open(page, '/', '[data-testid=day0-setup-link]')
+      await page.locator('.ks-review-row[aria-hidden]').waitFor({ state: 'detached' })
+      check('Empty workspace omits Needs you ' + viewport.width, !await page.locator('.ks-attention').count(), 'Home')
+    } finally {
+      gate.resolve()
+      await page.unroute(path)
+    }
+  }
+}
+
+async function proposalCounts(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const path = '**/v1/kb/proposals*'
+  await page.route(path, async route => {
+    const start = Number(new URL(route.request().url()).searchParams.get('cursor'))
+    const json = await (await route.fetch({ url: route.request().url().split('?')[0]! })).json()
+    const open = json.proposals.find((p: { status: string }) => p.status === 'open')
+    const proposals = Array.from({ length: Math.min(50, 240 - start) }, (_, i) => ({
+      ...open, id: '019b4a2e-0000-7004-8000-' + String(start + i).padStart(12, '0'),
+    }))
+    await route.fulfill({ json: { ...json, proposals, next_cursor: start < 200 ? String(start + 50) : null } })
+  })
+  try {
+    await open(page, '/proposals', '[data-testid=proposal-item]')
+    const note = page.getByText('Counts cover the proposals loaded so far.').first()
+    const tabs = await page.getByRole('tablist', { name: 'Proposal status' }).boundingBox()
+    const first = await page.getByTestId('proposal-item').first().boundingBox()
+    const box = await note.boundingBox()
+    check('Partial count note sits between tabs and first proposal', !!(tabs && box && first &&
+      tabs.y + tabs.height <= box.y && box.y + box.height <= first.y && box.y < 900), JSON.stringify(box))
+    for (const count of [50, 100, 150, 200, 240]) {
+      await page.getByTestId('proposal-item').nth(count - 1).waitFor()
+      const expected = count < 240 ? count + '+' : '240'
+      const tab = await page.getByTestId('tab-open').innerText()
+      const menu = await page.locator('a[href="/proposals"]:visible').first().innerText()
+      check('Open tab and menu show ' + expected, tab.trim().endsWith(expected) && menu.split('\n').includes(expected), tab + menu)
+      if (count < 240) {
+        const archive = await page.getByRole('tablist', { name: 'Proposal status' }).getByRole('tab').allInnerTexts()
+        check('No archive figures after ' + count, archive.length === 5 && !/\d/.test(archive.slice(1).join()), archive.join())
+        await page.getByTestId('proposals-load-more').click()
+      }
+    }
+    check('Last proposal page clears the caveat', !await note.count() && !await page.getByTestId('proposals-load-more').count(), '240 proposals')
+  } finally {
+    await page.unroute(path)
+  }
+}
+
+async function stableLayout(page: Page) {
+  for (const { width, height } of VIEWPORTS) for (const broken of [true, false]) {
+    await page.setViewportSize({ width, height })
+    const scenario = width + (broken ? ' with broken links' : ' without broken links')
+    const gate = Promise.withResolvers<void>()
+    await page.route('**/v1/kb/docs', async route => {
+      await gate.promise
+      if (broken) return route.continue()
+      const json = await (await route.fetch()).json()
+      for (const doc of json.docs) {
+        doc.broken_links = 0
+        doc.unnormalized_edges = 0
+      }
+      await route.fulfill({ json })
+    }, { times: 1 })
+    const top = () => page.getByTestId('pod-card').first().evaluate(el => el.getBoundingClientRect().top)
+    let before: number
+    try {
+      await open(page, '/', '[data-testid=attention-proposals]')
+      await page.getByTestId('pod-card').first().waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      check('Pending Home checks links without totals ' + scenario, await page.getByText('Checking links…').isVisible() &&
+        !await page.getByTestId('home-dek').count(), 'Home')
+      const gap = await page.locator('.ks-attention').evaluate(el =>
+        el.nextElementSibling!.getBoundingClientRect().top - el.getBoundingClientRect().bottom)
+      check('Pending Home keeps the normal collection gap ' + scenario, Math.abs(gap - 16) < 1, String(gap))
+      before = await top()
+    } finally {
+      gate.resolve()
+    }
+    await page.getByTestId('home-dek').waitFor()
+    const result = broken ? page.getByTestId('attention-broken') : page.getByText('No broken links', { exact: true })
+    const after = await top()
+    check('Home stays in place ' + scenario, await result.isVisible() && Math.abs(after - before) < 1, before + ' → ' + after)
+  }
   await open(page, '/graph?mode=overview&view=list', '.ks-twin__matrix')
   const intact = await page.locator('.ks-twin__matrix th').evaluateAll(heads => heads.every(head => {
     const range = document.createRange()
@@ -1838,6 +2110,12 @@ async function main() {
     const steps: Array<(page: Page, browser: Browser) => Promise<void>> = [
       reviewWarnings,
       menuFocus,
+      archivePages,
+      partialSort,
+      writeBoundary,
+      writeHistory,
+      proposalLayout,
+      proposalCounts,
       stableLayout,
       failedReads,
       layoutStates,

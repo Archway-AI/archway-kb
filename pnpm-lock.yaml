@@ -175,7 +175,7 @@ packages:
         optional: true
 
   '@archwayai/ui@file:apps/studio/archwayai-ui-0.14.0.tgz':
-    resolution: {integrity: sha512-CuLvW6/utrATw2eCgcQYS3oUpzP4Pj/S7AXlm7+agijY3uEBhR5U6l50nNTOGr7s8cbSy8au4qGd7KUcJgMAag==, tarball: file:apps/studio/archwayai-ui-0.14.0.tgz}
+    resolution: {integrity: sha512-wU9NVzcH6jYuG/pevhOiFzrgG15k06lHe4uw7EbvQnpZ5I9D8xtS7sB4qSqR9YpMQhb6QFLF2K0/yiSDfk99/w==, tarball: file:apps/studio/archwayai-ui-0.14.0.tgz}
     version: 0.14.0
     engines: {node: '>=22.6.0', pnpm: '>=10.0.0'}
     peerDependencies:

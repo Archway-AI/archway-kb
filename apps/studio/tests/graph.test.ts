@@ -5,6 +5,7 @@ import {
   ALL_EDGE_KINDS,
   POD_COLOR_VARS,
   SETTLE_THRESHOLD,
+  arrangeFocused,
   assignPodColors,
   filterGraph,
   findNode,
@@ -161,4 +162,24 @@ describe('force layout', () => {
     expect(z.scale).toBeCloseTo(t.scale * 2)
     expect((100 - z.tx) / z.scale).toBeCloseTo((100 - t.tx) / t.scale)
   })
+})
+
+it('spreads direct neighbours on both sides of the selected document', () => {
+  const nodes = ['focus', 'a', 'b', 'c', 'd'].map(uri => ({ uri, pod: 'acme' }))
+  const layout = seedLayout(nodes, [], 'focus')
+  expect(layout.x[0]).toBe(0)
+  expect(layout.y[0]).toBe(0)
+  expect(new Set(layout.x.slice(1)).size).toBe(2)
+  expect(new Set(layout.y.slice(1)).size).toBe(2)
+})
+
+it('leaves room around a focused title on narrow maps', () => {
+  const nodes = ['focus', 'a', 'b', 'c', 'd', 'e', 'f'].map(uri => ({ uri, pod: 'acme' }))
+  const layout = seedLayout(nodes, [], 'focus')
+  arrangeFocused(layout, 'focus', true)
+  const { scale } = fitTransform(layout, 350, 520, undefined, 64)
+  const ordered = Array.from(layout.y).sort((a, b) => a - b)
+  for (const [i, y] of ordered.entries()) {
+    if (i) expect((y - ordered[i - 1]!) * scale).toBeGreaterThan(36)
+  }
 })

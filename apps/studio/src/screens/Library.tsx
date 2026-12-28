@@ -5,7 +5,7 @@ import { BookOpen, ListFilter, Search } from 'lucide-react'
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useStudioNavigation } from '../kb/navigation.tsx'
 import { visibility } from '../kb/document-facts.ts'
-import { Browse } from '../components/StudioShell.tsx'
+import { Browse, ToolbarSelect } from '../components/StudioShell.tsx'
 import { Badge, Button, DataTable, EmptyState, FilterChips, ListControls, Popover, PopoverTrigger, PopoverContent, SelectField, SidePanel, type DataTableColumn } from '@archwayai/ui/ui'
 import { LifecycleChip, LockChip } from '../components/Chips.tsx'
 import { OpenInGraph, useMapSelection } from '../components/OpenInGraph.tsx'
@@ -106,13 +106,16 @@ export interface Degrees {
 export function LibraryScreen() {
   const index = useDocIndex()
   if (index.status === 'loading')
-    return <IndexLoading onRetry={index.reload} label="Loading the library…" />
+    return <>
+      <div className="ks-loading-tabs" aria-hidden="true"><strong>Active</strong> Draft Replaced</div>
+      <IndexLoading onRetry={index.reload} label="Loading the library…" />
+    </>
   if (index.status === 'error') return <div className="ks-library-failure"><ErrorState title="The library did not load" error={index.error} onRetry={index.reload} home /></div>
   return <Library index={index.data} />
 }
 
 function Library({ index }: { index: DocIndex }) {
-  const { client } = useKb()
+  const { client, setUi } = useKb()
   const navigate = useStudioNavigate()
   const bases = useBases()
   const [filterOpen, setFilterOpen] = useState(false)
@@ -165,6 +168,7 @@ function Library({ index }: { index: DocIndex }) {
 
   const openPreview = (uri: string) => {
     setPreview(uri)
+    setUi({ treeDocument: uri })
     if (degrees === null || degrees === 'error') {
       setDegrees('loading')
       client.vaultGraph().then(
@@ -197,7 +201,7 @@ function Library({ index }: { index: DocIndex }) {
   const rowContent = (r: KbDocIndexRow) => (
     <>
       <div className="ks-doccard__title">
-        {titleLink(r)}
+        {titleLink(r)} <LockChip clearance={r.document.clearance} />
         <small>{r.document.tldr}</small>
       </div>
       <span className="ks-row-state"><LifecycleChip lifecycle={r.document.lifecycle} /></span>
@@ -206,7 +210,6 @@ function Library({ index }: { index: DocIndex }) {
       </span>
       <span className="ks-row-collection">
         {label(podOf(r.uri))}<span className="ks-row-kind-inline">, {r.document.lane === 'law' ? 'Rule' : 'Evidence'}</span>
-        <LockChip clearance={r.document.clearance} />
       </span>
       <time dateTime={r.updated_at}>{shortDate(r.updated_at)}</time>
     </>
@@ -333,7 +336,7 @@ function Library({ index }: { index: DocIndex }) {
                   options={GROUPS.map((g) => ({ value: g.id, label: g.label }))}
                   onValueChange={(group) => setQ({ group })}
                 />
-                <small>Choose None, Collection, Type or Kind.</small>
+                <small>{group === 'pod' ? 'Other choices are None, Type and Kind.' : 'Choose None, Collection, Type or Kind.'}</small>
               </label>
               <div className="ks-library-filter-actions">
               <button type="button" className="ks-btn" onClick={() => {
@@ -350,7 +353,7 @@ function Library({ index }: { index: DocIndex }) {
           </PopoverContent>
         </Popover>
         <div className="ks-library-tools">
-          <SelectField
+          <ToolbarSelect
             aria-label="Collection"
             value={pod ?? '*'}
             options={[{ value: '*', label: 'All collections' }, ...(bases.data?.bases ?? []).map((b) => ({ value: b.slug, label: label(b.slug) }))]}
@@ -359,7 +362,7 @@ function Library({ index }: { index: DocIndex }) {
           <Browse />
         </div>
         <div className="ks-library-view">
-          <SelectField
+          <ToolbarSelect
             aria-label="View"
             value={view}
             options={VIEWS.map((v) => ({ value: v.id, label: embedded ? v.label : 'View · ' + v.label }))}
@@ -410,6 +413,7 @@ function Library({ index }: { index: DocIndex }) {
                   </span>
                 </h2>
               ) : null}
+              {g.rows.length > tableLimit && <p className="ks-sort-note">Sorts the loaded rows</p>}
               <div className="ks-library__table" data-complete={g.rows.length <= tableLimit}>
                 <DataTable
                   label={group === 'none' ? 'Documents' : groupLabel(g.key)}
@@ -432,7 +436,7 @@ function Library({ index }: { index: DocIndex }) {
             groupLabel={groupLabel}
             windowEnd={windowEnd}
             onMore={() => setWindowEnd((n) => n + LIBRARY_WINDOW)}
-            render={(list) =>
+            render={(list, all) =>
               view === 'list' ? (
                 <ul className="ks-library__list" aria-label="Documents">
                   {list.map((r) => (
@@ -443,12 +447,12 @@ function Library({ index }: { index: DocIndex }) {
                 </ul>
               ) : (
                 <div className="ks-timeline" data-testid="library-timeline">
-                  {timelineGroups(list).map((m) => (
+                  {timelineGroups(list, all).map((m) => (
                     <section key={m.month} className="ks-timeline__month">
                       <h3 className="ks-timeline__head">
-                        {monthLabel(m.month)}{' '}
+                        {monthLabel(m.month).replace(new RegExp(' ' + new Date(now).getUTCFullYear() + '$'), '')}{' · '}
                         <span className="ks-dim" data-metric>
-                          {m.rows.length.toLocaleString()} {m.rows.length === 1 ? 'document' : 'documents'} shown
+                          {m.total.toLocaleString()} {m.total === 1 ? 'document' : 'documents'}
                         </span>
                       </h3>
                       <ol className="ks-timeline__rows">
@@ -497,14 +501,14 @@ function WindowedGroups({
   groupLabel: (key: string) => string
   windowEnd: number
   onMore: () => void
-  render: (rows: KbDocIndexRow[]) => ReactNode
+  render: (rows: KbDocIndexRow[], all: KbDocIndexRow[]) => ReactNode
 }) {
   const total = groups.reduce((s, g) => s + g.rows.length, 0)
   let budget = windowEnd
-  const visible: { key: string; rows: KbDocIndexRow[]; of: number }[] = []
+  const visible: { key: string; rows: KbDocIndexRow[]; all: KbDocIndexRow[] }[] = []
   for (const g of groups) {
     if (budget <= 0) break
-    visible.push({ key: g.key, rows: g.rows.slice(0, budget), of: g.rows.length })
+    visible.push({ key: g.key, rows: g.rows.slice(0, budget), all: g.rows })
     budget -= g.rows.length
   }
   if (total === 0) return <p className="ks-dim">No document matches these filters.</p>
@@ -517,11 +521,11 @@ function WindowedGroups({
             <h2 className="ks-library__group-head">
               {groupLabel(g.key)}{' '}
               <span className="ks-dim" data-metric>
-                {g.of.toLocaleString()}
+                {g.all.length.toLocaleString()}
               </span>
             </h2>
           ) : null}
-          {render(g.rows)}
+          {render(g.rows, g.all)}
         </section>
       ))}
       {total > shown ? (
@@ -582,12 +586,12 @@ export function PreviewPopover({
   return (
     <SidePanel
       title={d.title}
+      subtitle={podLabel}
       recordKey={row.uri}
       onClose={onClose}
       footer={narrow ? null : actions}
     >
       <div data-testid="library-preview-popover">
-        <p className="ks-muted ks-preview__collection">{podLabel}</p>
         {d.tldr ? <p className="ks-preview__tldr">{d.tldr}</p> : <p className="ks-preview__tldr ks-dim">No summary yet.</p>}
         <dl className="ks-preview__props">
           <dt>Status</dt>
@@ -597,9 +601,7 @@ export function PreviewPopover({
 
           <dt>Kind</dt>
           <dd>{d.lane === 'law' ? 'Rule' : 'Evidence'}</dd>
-          <dt>Type</dt>
-          <dd>{d.type}</dd>
-          <dt>Who can see it</dt>
+          <dt>Who sees it</dt>
           <dd>{visibility(d, podLabel)}</dd>
           <dt>Changed</dt>
           <dd>{relativeTime(row.updated_at, now)}</dd>
@@ -607,6 +609,10 @@ export function PreviewPopover({
           <dd data-metric data-testid="preview-inbound">
             {count((x) => x.inbound)}
           </dd>
+        </dl>
+        <dl className="ks-preview__props">
+          <dt>Type</dt>
+          <dd>{d.type}</dd>
           <dt>Links out</dt>
           <dd data-metric data-testid="preview-outbound">
             {count((x) => x.outbound)}

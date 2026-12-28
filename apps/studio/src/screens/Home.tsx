@@ -82,7 +82,7 @@ export function HomeScreen() {
         loadingProposals={proposals.status === 'loading'}
         oldest={oldest}
         names={brokenNames}
-        broken={counts.get('broken-links') ?? null}
+        broken={rows?.length ? counts.get('broken-links') ?? null : null}
         open={openCount(proposals.data)}
         partial={!!proposals.data?.nextCursor}
       />
@@ -133,37 +133,36 @@ function Attention({ broken, open, partial, oldest, names, loadingProposals, loa
   names: string[] | null | undefined
   partial: boolean; broken: number | null; open: number | null }) {
   const { podScope } = usePodScope()
-  const items = [
-    open || partial
-      ? {
-          href: '/proposals',
-          text: `${partial && !open ? 'Check for more proposals' : `${open?.toLocaleString()}${partial ? '+' : ''} change${open === 1 && !partial ? ' waits' : 's wait'} for your answer`}`,
-          detail: oldest ? `${partial ? 'Oldest shown' : 'Oldest'} from ${calendarDate(oldest)}` : null,
-          testId: 'attention-proposals',
-        }
-      : null,
-    broken
-      ? {
-          href: queuePath('broken-links', podScope),
-          text: `${broken.toLocaleString()} document${broken === 1 ? ' has a broken link' : 's have broken links'}`,
-          detail: names?.join(', '),
-          testId: 'attention-broken',
-        }
-      : null,
-  ].filter((x) => x !== null)
-  if (!items.length && !loadingProposals && !loadingIndex) return null
+  if (!open && !partial && !loadingProposals && !loadingIndex && broken === null) return null
+  const examples = names?.join(', ')
   return (
-    <section className="ks-attention" data-loading-index={loadingIndex || undefined} data-ds-surface="app" aria-label="Needs attention">
+    <section className="ks-attention" data-ds-surface="app" aria-label="Needs attention">
       <h2>Needs you</h2>
       {loadingProposals && <div className="ks-review-row" aria-hidden><span className="ks-types-loading" /></div>}
-      {items.slice(0, 2).map((i) => (
-        <div className="ks-review-row" key={i.href}>
-          <span><strong>{i.text}</strong>{i.detail && <small className="block ks-muted">{i.detail}</small>}</span>
-          <StudioLink href={i.href} className="ks-btn" data-testid={i.testId}>
-            {i.href === '/proposals' ? 'Review' : 'See them'}
-          </StudioLink>
+      {!loadingProposals && open === 0 && !partial && (
+        <div className="ks-review-row" role="status"><span>No open proposals</span></div>
+      )}
+      {(!!open || partial) && (
+        <div className="ks-review-row">
+          <span>
+            <strong>{partial && !open ? 'Check for more proposals' :
+              `${open?.toLocaleString()}${partial ? '+' : ''} change${open === 1 && !partial ? ' waits' : 's wait'} for your answer`}</strong>
+            {oldest && <small className="block ks-muted">{partial ? 'Oldest shown' : 'Oldest'} from {calendarDate(oldest)}</small>}
+          </span>
+          <StudioLink href="/proposals" className="ks-btn" data-testid="attention-proposals">Review</StudioLink>
         </div>
-      ))}
+      )}
+      {(loadingIndex || broken !== null) && (
+        <div className="ks-review-row" role="status">
+          {loadingIndex ? <span className="ks-muted">Checking links…</span> : !broken ? <span>No broken links</span> : <>
+            <span className="min-w-0">
+              <strong>{broken.toLocaleString()} {broken === 1 ? 'document has a broken link' : 'documents have broken links'}</strong>
+              {examples && <small className="block truncate ks-muted" title={examples}>{examples}</small>}
+            </span>
+            <StudioLink href={queuePath('broken-links', podScope)} className="ks-btn" data-testid="attention-broken">See them</StudioLink>
+          </>}
+        </div>
+      )}
     </section>
   )
 }
@@ -180,8 +179,8 @@ function Health({ counts, loading }: { loading: boolean; counts: ReturnType<type
           const metric = metricDef(id)
           const label = id === 'zombie-active' ? 'Replaced but still active'
             : id === 'overdue-runbooks' ? 'Runbooks past end date' : metric.label
-          const value = loading ? <span className="ks-pending">···</span> : counts.get(id) ?? '—'
-          return <StudioLink key={id} title={metric.description} aria-label={`${label} · ${value}`}
+          const value = loading ? '…' : counts.get(id) ?? '—'
+          return <StudioLink key={id} title={metric.description} aria-label={`${label} · ${loading ? 'Loading' : value}`}
             data-testid={'health-tile-' + id} href={queuePath(id, podScope)}>
             <span className="ks-muted">{label}</span>
             <strong>{value}</strong>
@@ -200,8 +199,9 @@ function Recent({ data, now }: { data: DocIndex | null; now: number }) {
     const recent = [...data.rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 160)
     return collapseBursts(recent).slice(0, 8)
   }, [data])
+  const grouped = entries?.some((entry) => entry.kind === 'burst')
   return (
-    <section className="ks-home__section" aria-label="Changed recently">
+    <section className="ks-home__section" aria-label="Changed recently" data-grouped={grouped || undefined}>
       {entries === null ? (
         <div className="ks-recent-loading">
           <div aria-hidden><span>Changed recently</span><span>Collection</span><span>Kind</span><span>Changed</span></div>
@@ -229,14 +229,16 @@ function Recent({ data, now }: { data: DocIndex | null; now: number }) {
                 <ul>
                   {e.rows.map((r) => (
                     <li key={r.uri}>
-                      <StudioLink title={r.document.title} href={docPath(r.uri)}>{r.document.title}</StudioLink>{r.document.tldr && <small className="block ks-muted">{r.document.tldr}</small>}
-                      {' · '}{labels.get(podOf(r.uri)) ?? podOf(r.uri)} · {r.document.lane === 'law' ? 'Rule' : 'Evidence'}
+                      <StudioLink title={r.document.title} href={docPath(r.uri)}>{r.document.title}</StudioLink>
+                      <small className="block">{labels.get(podOf(r.uri)) ?? podOf(r.uri)} · {r.document.lane === 'law' ? 'Rule' : 'Evidence'}</small>
                     </li>
                   ))}
                 </ul>
               </details>
             ) },
-            { id: 'collection', label: 'Collection', phone: 'secondary', cell: (e) => e.kind === 'single' ? labels.get(podOf(e.row.uri)) ?? podOf(e.row.uri) : null },
+            { id: 'collection', label: 'Collection', phone: 'secondary', cell: (e) => e.kind === 'single' ? (
+              <>{labels.get(podOf(e.row.uri)) ?? podOf(e.row.uri)}{grouped && <span className="ks-recent-kind"> · {e.row.document.lane === 'law' ? 'Rule' : 'Evidence'}</span>}</>
+            ) : null },
             { id: 'kind', label: 'Kind', cell: (e) => e.kind === 'burst' ? null : e.row.document.lane === 'law' ? 'Rule' : 'Evidence' },
             { id: 'changed', label: 'Changed', phone: 'value', cell: (e) => relativeTime(e.kind === 'single' ? e.row.updated_at : e.at, now) },
           ]}

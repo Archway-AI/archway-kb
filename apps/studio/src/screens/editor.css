@@ -119,8 +119,7 @@
 .cm-tooltip-autocomplete li[aria-selected=true]::after { content: '↵'; position: absolute; top: 50%; transform: translateY(-50%); right: 1rem; padding: .125rem .25rem; border: 1px solid var(--ds-line); border-radius: .25rem; color: var(--ds-muted); }
 .cm-tooltip-autocomplete li + li { border-top: 1px solid var(--ds-line); }
 .cm-tooltip-autocomplete { box-shadow: 0 6px 20px rgb(0 0 0 / 12%); }
-.ks-review header :is(h2, p), .ks-review__body > :first-child,
-.ks-newdoc [data-slot=card-title] { margin: 0; font-size: .875rem; line-height: 1.25rem; font-weight: 500; }
+.ks-review header :is(h2, p), .ks-review__body > :first-child { margin: 0; }
 .ks-newdoc .ks-field { color: var(--ds-foreground); }
 .ks-newdoc .ks-newdoc__ok { font-size: .8125rem; }
 
@@ -219,3 +218,37 @@ input[list=ks-new-folders]::-webkit-calendar-picker-indicator { opacity: 0; }
 .ks-fmdrawer__body .ks-date-field > span { color: var(--ds-dim); }
 .ks-review__body:not(:has(*)) { font-size: .8125rem; color: var(--ds-muted); }
 .ks-rename:has(.ks-field-error, .ks-state--error) .ks-rename__title { font-size: .875rem; font-weight: 500; }
+
+.ks-fmdrawer__body strong { font-weight: 500; }
+.ks-editor__side .ks-notice { font-size: .875rem; font-weight: 500; }
+.ks-newdoc .ks-editor__panes .ks-doc-body h1 { font-size: 1.125rem; }
+
+.ks-editor__panes[data-pane=write] .ks-writing {
+  /* CodeMirror forces flex on every gutter with !important. */
+  .cm-lineNumbers { display: none !important; }
+  .cm-gutters { border: 0; }
+  .cm-scroller { font: 14px/20px var(--ds-font-sans); }
+  .cm-content { padding: 20px; }
+  .cm-line { padding: 0; }
+  .cm-activeLine { background: transparent; }
+  .ks-write-title { font: 600 18px/24px var(--ds-font-sans); }
+  .ks-write-heading { font: 600 14px/20px var(--ds-font-sans); }
+  .ks-write-code { font-family: var(--ds-font-mono); }
+  .ks-write-link { color: var(--ds-foreground); text-decoration: underline; }
+  .ks-write-sign { color: var(--ds-dim); }
+  &:not(.cm-focused) .ks-write-sign,
+  .cm-line:not(.cm-activeLine) .ks-write-sign { display: none; }
+  .ks-write-bullet { font-size: 0; }
+  .ks-write-bullet::after { content: '•'; font-size: 14px; }
+}
+.ks-source-toggle { color: var(--ds-muted); margin-top: .5rem; font-size: 13px; }
+.ks-edit-more [data-testid=editor-pane-preview] { font-weight: 500; color: var(--ds-foreground); }
+.ks-review > .ks-notice { margin: 0; border-radius: 0; }
+.ks-newdoc__uri:has(.ks-file-folds) > span { flex-basis: 100%; }
+.ks-file-folds { display: flex; flex-wrap: wrap; gap: 1rem; }
+.ks-file-folds details[open] { flex-basis: 100%; }
+.ks-newdoc .ks-writing.cm-editor { min-height: 14rem; }
+.ks-file-folds summary { font-weight: 500; }
+
+.ks-newdoc [role=combobox][aria-label=Collection]:disabled { color: var(--ds-foreground); opacity: 1; }
+.ks-newdoc__uri > .ks-dim { font-size: .8125rem; }

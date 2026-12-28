@@ -22,7 +22,7 @@ import {
   useStudioLocation,
   useStudioNavigate,
 } from '../kb/context.tsx'
-import { podOf, uriFromSegments, uriSegments } from '../kb/paths.ts'
+import { podOf, readableWikilinks, uriFromSegments, uriSegments } from '../kb/paths.ts'
 import { podLabels } from '../kb/pods.ts'
 import { parseQuery, rankDocs } from '../kb/search-rank.ts'
 import { nextThemePreference, THEME_LABEL } from '../kb/theme.ts'
@@ -128,7 +128,7 @@ export function useKnowledgeSearch() {
           id: 'section:' + h.chunk_id,
           group: 'Sections',
           label: h.breadcrumb || h.title,
-          detail: visibility(doc, labels.get(podOf(h.uri)) ?? podOf(h.uri)) + ' · ' + h.snippet,
+          detail: readableWikilinks(h.snippet).replace(/\s+/g, ' ').trim(),
           hint: stateName(doc?.lifecycle),
           onSelect: go('/doc/' + uriSegments(h.uri).join('/') + '#' + h.anchor),
         })

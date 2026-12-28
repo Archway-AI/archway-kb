@@ -9,7 +9,7 @@ import { DAY0_KEY, EMPTY_DAY0, deriveDay0, parseDay0, type Day0StepId, type Day0
 import type { KbIndexSummary } from '../kb/gaps.ts'
 import { Button } from '@archwayai/ui/ui'
 import { PageActions } from '@archwayai/ui/frame'
-import { Check } from 'lucide-react'
+import { Check, Search } from 'lucide-react'
 import { ConnectionCommand, ConnectSnippets, Snippet, runPodAction, type ActionResult } from './Pods.tsx'
 import './pods.css'
 
@@ -70,13 +70,15 @@ export function PodsSetupScreen() {
   return (
     <div className="ks-page ks-pods ks-day0setup">
       <h1 className="ks-page__title">Set up Knowledge</h1>
-      <PageActions title="Set up Knowledge" back={{ label:'Collections', href:'/pods' }} />
+      <PageActions title="Set up Knowledge" back={{ label: 'Collections', href: '/pods' }}>
+        <StudioLink className="ks-setup-back" href="/pods">Back to Collections</StudioLink>
+      </PageActions>
       <ol className="ks-day0setup__steps" data-testid="day0-steps" data-current={state.current}>
         {state.steps.map((s, i) => (
           <li key={s.id} className="ks-day0setup__step" data-testid={`day0-step-${s.id}`} data-done={s.done} data-open={open === s.id}>
-            <button type="button" className="ks-day0setup__head" aria-label={s.label + (s.done ? ' completed' : '')} aria-expanded={open === s.id} onClick={() => setOpened(open === s.id ? null : s.id)}>
+            <button type="button" className="ks-day0setup__head" aria-label={s.label + (s.done && (s.id !== 'done' || open === 'done') ? ' completed' : '')} aria-expanded={open === s.id} onClick={() => setOpened(open === s.id ? null : s.id)}>
               <span className="ks-day0setup__num" aria-hidden="true">
-                {s.done && (open !== s.id || s.id === 'done') ? <Check size={14} /> : i + 1}
+                {s.done && (s.id === 'done' ? open === 'done' : open !== s.id) ? <Check size={14} /> : i + 1}
               </span>
               <span className="ks-day0setup__label">{s.label}</span>
               <span className="ks-visually-hidden">{s.done && s.id === 'connect' ? 'Marked here' : s.done && s.id === 'recall' ? 'Found earlier' : ''}</span>
@@ -98,9 +100,6 @@ export function PodsSetupScreen() {
         {open === 'connect' ? <ConnectStep connected={stored.connected} onConnected={() => { update({ connected: true }); setOpened(null) }} /> : null}
         {open === 'recall' ? <RecallStep state={recall} onContinue={() => setOpened('done')} setState={setRecall} onHit={() => { update({ recallHit: true }); setOpened('recall') }} /> : null}
         {open === 'done' ? <DoneStep facts={facts} stored={stored} complete={state.complete} recall={recall} onReset={() => { update(EMPTY_DAY0); setRecall(null); setOpened(null) }} /> : null}
-      </div>
-      <div className="ks-pods__row">
-        <StudioLink className="ks-linkbtn" href="/pods">Back to Collections</StudioLink>
       </div>
     </div>
   )
@@ -133,7 +132,7 @@ function IndexStep({ docCount, onContinue }: { docCount: number | null; onContin
     <div className="ks-day0setup__index">
       <section className="ks-card">
         <h2>Read your documents</h2>
-        <p className="ks-dim">{docCount !== null && `${docCount.toLocaleString()} documents in your view. `}Only changes since the last run are read.</p>
+        <p className="ks-dim">{docCount !== null && `${docCount.toLocaleString()} documents in your view. `}This reads only what changed since last time.</p>
         {(summary || busy) && <dl className="ks-kpis ks-pods__summary" data-testid="index-summary" data-mode={summary?.mode}>
           {([['Checked', summary?.scanned], ['Added or updated', summary?.indexed], ['Held back', summary?.quarantined]] as const).map(([label, value]) =>
             <div className="ks-kpi" key={label}><dt className="ks-kpi__label">{label}</dt><dd className="ks-kpi__value">{busy ? '···' : value?.toLocaleString()}</dd></div>)}
@@ -217,8 +216,11 @@ function RecallStep({ state, setState, onHit, onContinue }: { onContinue: () => 
         <label className="ks-visually-hidden" htmlFor="ks-day0-recall">
           Question
         </label>
-        <input id="ks-day0-recall" className="ks-input" type="search" value={query} placeholder="Ask what your agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="day0-recall-query" />
-        <button type="submit" className="ks-btn ks-btn--primary" disabled={busy || !query.trim()} data-testid="day0-recall-run">
+        <div className="ks-question-input">
+          <Search size={14} aria-hidden />
+          <input id="ks-day0-recall" className="ks-input" type="search" value={query} placeholder="Ask what your agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="day0-recall-query" />
+        </div>
+        <button type="submit" className={state && 'hit' in state && state.hit ? 'ks-btn' : 'ks-btn ks-btn--primary'} disabled={busy || !query.trim()} data-testid="day0-recall-run">
           {busy ? 'Searching…' : 'Check'}
         </button>
       </form>
@@ -231,7 +233,7 @@ function RecallStep({ state, setState, onHit, onContinue }: { onContinue: () => 
         state.hit ? (
           <>
             <section className="ks-card" role="status" data-testid="day0-recall-hit">
-              <h3>First result <span style={{float:'right'}}>● Found</span></h3>
+              <h3>First result <span className="ks-found">Found</span></h3>
               <strong>{state.hit.breadcrumb || state.hit.title}</strong>
               <p>{state.hit.snippet}</p>
             </section>

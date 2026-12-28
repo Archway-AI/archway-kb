@@ -132,6 +132,7 @@ export interface ViewNode {
 export interface ViewEdge {
   key: string
   kind: EdgeKindValue | 'aggregate'
+  crossCollection?: boolean
   d: string
   sentence?: string
   ghost?: boolean
@@ -161,7 +162,7 @@ export type ListModel =
   | { kind: 'impact'; focus: Ref; limit: number; rows: { parent: Ref; depth: number; ref: Ref | null; via: string; more?: number }[] }
   | { kind: 'lineage'; rows: { ref: Ref; validFrom: string | null; validUntil: string | null; lifecycle: string; focus: boolean }[] }
   | { kind: 'path'; from: Ref; to: Ref; routes: { steps: Ref[]; verbs: string[] }[] }
-  | { kind: 'overview'; group: OverviewGroup; groups: { key: string; label: string; count: number }[]; matrix: number[][] }
+  | { kind: 'overview'; group: OverviewGroup; source?: string; groups: { key: string; label: string; count: number }[]; matrix: number[][] }
 
 export interface ViewWarning {
   kind: 'cycle' | 'date-inversion' | 'outside-view'
@@ -327,6 +328,11 @@ function allocate(lanes: readonly Lane[], cap: number, expanded: ReadonlySet<str
   return shown
 }
 
+function focusSubtitle(node: GNode) {
+  const kind = node.lane === 'law' ? 'Rule' : node.lane === 'evidence' ? 'Evidence' : ''
+  return [kind, node.lifecycle].filter(Boolean).join(', ')
+}
+
 export function neighbourhoodView(input: NeighbourhoodInput): GraphViewModel {
   const { focus, expanded = new Set<string>(), cap = NEIGHBOUR_CAP } = input
   const all = lanesOf(input)
@@ -354,7 +360,6 @@ export function neighbourhoodView(input: NeighbourhoodInput): GraphViewModel {
   drawn.forEach((lane, li) => {
     const col = columns[lane.side]
     const key = `${lane.side}:${lane.verb}`
-    rows.push({ side: lane.side, at: col.rows++, draw: (y) => captions.push({ key: `cap:${key}`, text: connection(lane.verb, lane.side), x: col.lx, y, anchor: col.anchor }) })
     const n = shown[li] as number
     lane.rows.slice(0, n).forEach((ref) => {
       rows.push({
@@ -362,8 +367,15 @@ export function neighbourhoodView(input: NeighbourhoodInput): GraphViewModel {
         at: col.rows++,
         draw: (y) => {
           const nodeKey = `${key}:${ref.uri}`
+          const incoming = lane.side === 'in'
+          captions.push({
+            key: `cap:${nodeKey}`, text: connection(lane.verb, lane.side),
+            x: incoming ? 344 : 856, y: y - 6, anchor: incoming ? 'start' : 'end',
+          })
           nodes.push({
             key: nodeKey,
+            ...(!incoming && !ref.ghost ? { subtitle: lane.verb === 'evidence' ? 'Based on' :
+              lane.verb === 'supersedes' ? 'Replaces' : connection(lane.verb, lane.side) } : {}),
             kind: ref.ghost ? 'ghost' : 'doc',
             uri: ref.ghost ? null : ref.uri,
             title: ref.ghost === 'hidden' ? 'One document you cannot see' : ref.ghost ? `Unresolved link: ${ref.uri}` : ref.title,
@@ -417,7 +429,7 @@ export function neighbourhoodView(input: NeighbourhoodInput): GraphViewModel {
     const offset = ((tallest - columns[side].rows) * ROW) / 2
     for (const r of rows) if (r.side === side) r.draw(rowY(r.at) + offset)
   }
-  const focusNode: ViewNode = { key: 'focus', kind: 'focus', uri: focus.uri, title: focus.title, label: fitText(focus.title, 380, LABEL_PX + 1), x: W / 2, y: cy, r: 16, lx: W / 2, ly: cy + 4, anchor: 'middle' }
+  const focusNode: ViewNode = { key: 'focus', kind: 'focus', uri: focus.uri, title: focus.title, subtitle: focusSubtitle(focus), label: fitText(focus.title, 204, LABEL_PX + 1), x: W / 2, y: cy, r: 16, lx: W / 2, ly: cy + 4, anchor: 'middle' }
   nodes.unshift(focusNode)
   return finish({
     mode: 'neighbourhood',
@@ -484,11 +496,11 @@ export function impactView({ focus, byUri, edges, depth }: { focus: GNode; byUri
   const overflow: GraphViewModel['overflow'] = []
   const list: Extract<ListModel, { kind: 'impact' }>['rows'] = []
   const deepest = (node: T): number => Math.max(node.depth, ...node.children.map(deepest))
-  const INDENT = 880 / Math.max(1, deepest(root))
+  const INDENT = 800 / Math.max(1, deepest(root))
   let row = 0
   const walk = (t: T, parent: ViewNode | null, path: string) => {
     const y = 80 + row * 112
-    const x = 60 + t.depth * INDENT
+    const x = 36 + t.depth * INDENT
     const key = t.depth === 0 ? 'focus' : t.more ? `more:${path}` : `n:${path}`
     const maxW = W - (x + 12) - 20
     const text = t.more ? `+${t.more} more` : t.depth === 0 ? t.title : `${t.title}`
@@ -497,7 +509,8 @@ export function impactView({ focus, byUri, edges, depth }: { focus: GNode; byUri
       kind: t.depth === 0 ? 'focus' : t.more ? 'more' : 'doc',
       uri: t.uri,
       title: t.more ? `${t.more} more dependents` : t.title,
-      label: fitText(text, Math.min(maxW - 24, 216), LABEL_PX + 1),
+      label: fitText(text, Math.min(maxW - 24, INDENT - 64), LABEL_PX + 1),
+      ...(t.depth === 0 ? { subtitle: focusSubtitle(focus) } : {}),
       x,
       y,
       r: t.depth === 0 ? 9 : t.more ? 4 : 6,
@@ -523,7 +536,7 @@ export function impactView({ focus, byUri, edges, depth }: { focus: GNode; byUri
     svgViewBox: { w: W, h: Math.max(160, 48 + row * 112) },
     nodes,
     edges: edgesOut,
-    captions: ['Changes here', 'Read these after', 'Then these', 'Then these'].slice(0, deepest(root) + 1).map((text, i) => ({ key: 'level:' + i, text, x:60 + i * INDENT, y:26, anchor:'start' })),
+    captions: ['Changes here', 'Read these after', 'Then these', 'Then these'].slice(0, deepest(root) + 1).map((text, i) => ({ key: 'level:' + i, text, x:36 + i * INDENT, y:26, anchor:'start' })),
     overflow,
     warnings: [],
     empty: root.children.length === 0 ? 'Nothing cites, governs or rests on this document.' : null,
@@ -754,11 +767,50 @@ export function pathView({ from, to, byUri, edges }: { from: GNode; to: GNode; b
 
 // ---- Overview ----
 
-export type OverviewGroup = 'pods' | 'types'
+export type OverviewGroup = 'pods' | 'types' | 'collection-type'
 export const OVERVIEW_MAX_GROUPS = 24
 
-export function overviewView({ nodes, edges, group, labelOf = (k) => k }: { nodes: readonly GNode[]; edges: readonly GEdge[]; group: OverviewGroup; labelOf?: (key: string) => string }): GraphViewModel {
-  const keyOf = (n: GNode) => (group === 'pods' ? n.pod : n.doc_type) ?? 'unknown'
+// Keep neighbouring type groups together when their links fit in the gaps.
+// Longer links or coincident captions need the two-column routing lanes.
+function compactOverview(keys: string[], matrix: number[][]) {
+  if (keys.length < 5 || keys.length > 6) return null
+  const order = keys.map((key, index) => ({ index, pod: key.split('/')[0]! }))
+    .sort((a, b) => a.pod.localeCompare(b.pod))
+  const positions = new Map<number, { x: number; y: number }>()
+  order.forEach(({ index }, slot) => {
+    const column = Math.floor(slot / 2)
+    const { index: first } = order[column * 2]!
+    const second = order[column * 2 + 1]?.index
+    const reverse = second !== undefined && matrix[second]![first]! > 0
+    const row = second === undefined ? .5 : reverse ? 1 - slot % 2 : slot % 2
+    positions.set(index, { x: 180 + column * 420, y: 110 + row * 166 + (column === 1 ? 83 : 0) })
+  })
+  const captions = new Set<string>()
+  for (const [i, row] of matrix.entries()) for (const [j, count] of row.entries()) {
+    if (!count || i === j) continue
+    const a = positions.get(i)!
+    const b = positions.get(j)!
+    const midpoint = `${a.x + b.x}/${a.y + b.y}`
+    if (Math.abs(a.x - b.x) > 420 || captions.has(midpoint)) return null
+    captions.add(midpoint)
+  }
+  return positions
+}
+
+export function overviewView({ nodes, edges, group, labelOf = (k) => k, source, narrow }: {
+  nodes: readonly GNode[]
+  edges: readonly GEdge[]
+  group: OverviewGroup
+  labelOf?: (key: string) => string
+  source?: string
+  narrow?: boolean
+}): GraphViewModel {
+  const keyOf = (n: GNode) => {
+    const pod = n.pod ?? 'unknown'
+    if (group === 'pods') return pod
+    const type = n.doc_type ?? 'unknown'
+    return group === 'types' ? type : `${pod}/${type}`
+  }
   const members = new Map<string, string[]>()
   for (const n of nodes) {
     const k = keyOf(n)
@@ -786,10 +838,18 @@ export function overviewView({ nodes, edges, group, labelOf = (k) => k }: { node
   }
   const counts = keys.map((k) => members.get(k)?.length ?? 0)
   const height = Math.max(400, Math.ceil(keys.length / 2) * 150)
-  const label = (k: string) => (k === '(other)' ? 'Other' : labelOf(k))
+  const label = (k: string) => {
+    if (k === '(other)') return 'Other'
+    if (group === 'types') return k
+    if (group === 'pods') return labelOf(k)
+    const split = k.indexOf('/')
+    return labelOf(k.slice(0, split)) + ' ' + k.slice(split + 1)
+  }
+  const positions = group === 'collection-type' ? compactOverview(keys, matrix) : null
   const viewNodes: ViewNode[] = keys.map((k, i) => {
-    const x = i % 2 ? 900 : 300
-    const y = height * (Math.floor(i / 2) + .5) / Math.ceil((keys.length - i % 2) / 2)
+    const position = positions?.get(i)
+    const x = position?.x ?? (i % 2 ? 900 : 300)
+    const y = position?.y ?? height * (Math.floor(i / 2) + .5) / Math.ceil((keys.length - i % 2) / 2)
     const count = counts[i] as number
     return { key: `g:${k}`, kind: 'group', uri: null, title: `${label(k)}: ${count.toLocaleString('en-US')} documents`, label: fitText(label(k), 258, LABEL_PX), x, y, r: 0, lx: x, ly: y + 4, anchor: 'middle', members: members.get(k) ?? [], count }
   })
@@ -799,12 +859,53 @@ export function overviewView({ nodes, edges, group, labelOf = (k) => k }: { node
     const w = matrix[i]![j]!
     if (w > 0) pairs.push({ i, j, w })
   }
+  const groups = keys.map((key, i) => ({ key, label: label(key), count: counts[i]! }))
+  if (group === 'collection-type' && keys.length > 6 && pairs.length > keys.length) {
+    const origin = source && keys.includes(source) ? keys.indexOf(source) : pairs[0]!.i
+    const outgoing = pairs.filter(pair => pair.i === origin).sort((a, b) => b.w - a.w)
+    const rows = Math.ceil(outgoing.length / 2)
+    const h = narrow ? 104 + outgoing.length * 82 : Math.max(320, 44 + rows * 84)
+    const place = (index: number, x: number, y: number): ViewNode => ({
+      ...viewNodes[index]!, x, y, lx: x, ly: y + 4,
+      label: fitText(label(keys[index]!), narrow ? 184 : 244, LABEL_PX),
+    })
+    const root = narrow ? place(origin, 184, 48) : place(origin, W / 2, h / 2)
+    const targets = outgoing.map(({ j }, slot) => narrow
+      ? place(j, 246, 134 + slot * 82)
+      : place(j, slot % 2 ? 1030 : 170, h / 2 + (Math.floor(slot / 2) - (rows - 1) / 2) * 84))
+    const captions: Caption[] = []
+    const links = outgoing.map(({ j, w }, slot): ViewEdge => {
+      const target = targets[slot]!
+      const start = nodeBox(root, 'overview')
+      const end = nodeBox(target, 'overview')
+      const left = target.x < root.x
+      const sx = left ? start.x : start.x + start.width
+      const tx = left ? end.x + end.width + 4 : end.x - 4
+      const x = narrow ? 76 : left ? 390 : 810
+      const key = 'pair:' + origin + ':' + j
+      const text = w.toLocaleString() + (w === 1 ? ' link' : ' links')
+      captions.push({ key, text, x, y: target.y + 5, anchor: 'middle' })
+      return {
+        key, kind: 'aggregate', from: root.key, to: target.key,
+        crossCollection: keys[origin]!.split('/')[0] !== keys[j]!.split('/')[0],
+        sentence: root.title + ' has ' + text + ' to ' + target.title + '.',
+        d: narrow ? `M${start.x},${root.y} H16 V${target.y} H${tx}`
+          : `M${sx},${root.y} L${left ? 442 : 758},${target.y} H${tx}`,
+      }
+    })
+    return finish({
+      mode: 'overview', svgViewBox: { w: narrow ? 368 : W, h },
+      nodes: [root, ...targets], edges: links, captions, overflow: [], warnings: [],
+      empty: links.length ? null : 'No links to other groups.',
+      listModel: { kind: 'overview', group, groups, matrix, source: keys[origin]! },
+    })
+  }
   const captions: Caption[] = []
   const viewEdges: ViewEdge[] = pairs.map(({ i, j, w }) => {
     const a = viewNodes[i] as ViewNode
     const b = viewNodes[j] as ViewNode
     const sameSide = a.x === b.x
-    const x = sameSide ? (a.x === 300 ? 96 : 1104) : 500 + (i % 3) * 100
+    const x = positions ? (a.x + b.x) / 2 : sameSide ? (a.x === 300 ? 96 : 1104) : 500 + (i % 3) * 100
     const entersLeft = sameSide ? a.x === 300 : a.x < b.x
     const start = nodeBox(a, 'overview')
     const end = nodeBox(b, 'overview')
@@ -814,11 +915,16 @@ export function overviewView({ nodes, edges, group, labelOf = (k) => k }: { node
     // Give incoming arrows separate landing points on each side, in source row order.
     const rows = Math.ceil((keys.length - i % 2) / 2)
     const dy = rows === 1 ? 0 : 42 * (Math.floor(i / 2) / (rows - 1) - .5)
-    let y = dy + (sameSide ? (a.y + b.y) / 2 : a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x))
+    let y = positions ? (a.y + b.y) / 2 : dy + (sameSide ? (a.y + b.y) / 2 : a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x))
     while (captions.some(c => c.x === x && Math.abs(c.y - (y + 5)) < 28)) y += 28
     const key = `pair:${i}:${j}`
     captions.push({ key, text: `${w.toLocaleString()} ${w === 1 ? 'link' : 'links'}`, x, y: y + 5, anchor: 'middle' })
-    return { key, kind: 'aggregate', sentence: `${label(keys[i]!)} has ${w} ${w === 1 ? 'link' : 'links'} to ${label(keys[j]!)}.`, d: `M${sx},${a.y} L${x},${y} L${tx + (entersLeft ? -20 : 20)},${b.y + dy} H${tx}`, from: a.key, to: b.key }
+    const crossCollection = group === 'pods' || (group === 'collection-type' &&
+      keys[i]!.split('/')[0] !== keys[j]!.split('/')[0])
+    const d = positions && sameSide
+      ? `M${a.x},${start.y + start.height} V${end.y - 4}`
+      : `M${sx},${a.y} L${x},${y} L${tx + (entersLeft ? -20 : 20)},${b.y + dy} H${tx}`
+    return { key, kind: 'aggregate', crossCollection, sentence: `${label(keys[i]!)} has ${w} ${w === 1 ? 'link' : 'links'} to ${label(keys[j]!)}.`, d, from: a.key, to: b.key }
   })
   return finish({
     mode: 'overview',
@@ -829,7 +935,7 @@ export function overviewView({ nodes, edges, group, labelOf = (k) => k }: { node
     overflow: [],
     warnings: [],
     empty: keys.length === 0 ? 'No documents to group.' : null,
-    listModel: { kind: 'overview', group, groups: keys.map((k, i) => ({ key: k, label: label(k), count: counts[i] as number })), matrix },
+    listModel: { kind: 'overview', group, groups, matrix },
   })
 }
 

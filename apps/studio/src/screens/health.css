@@ -23,8 +23,8 @@
 }
 
 .ks-health__breakdown thead th {
-  color: var(--ds-muted);
-  font-weight: 500;
+  color: var(--ds-dim);
+  font-weight: 400;
   font-size: 0.75rem;
 }
 
@@ -34,9 +34,7 @@
   white-space: nowrap;
 }
 
-.ks-health__breakdown td.ks-health__num {
-  text-align: right;
-}
+.ks-health__breakdown td.ks-health__num { text-align: left; }
 
 .ks-health__bar {
   display: flex;
@@ -77,14 +75,11 @@
 }
 
 .ks-health__breakdown {
+  width: 100%;
   margin-bottom: 1rem;
 }
 
-.ks-health__breakdown caption {
-  text-align: left;
-  font-weight: 500;
-  padding: .75rem .75rem .25rem;
-}
+
 
 .ks-health__guard {
   display: flex;
@@ -110,7 +105,7 @@
 
 .ks-health__actions .ks-scope {margin:0}
 
-.ks-health__table[data-complete=true] caption {display:none}
+.ks-health__table caption { position: absolute; clip-path: inset(50%); }
 @media (min-width: 1200px) {
   .ks-health__table[data-compact=true] th:first-child { width: 29%; }
   .ks-health__table[data-compact=true] th:nth-child(2) { width: 31%; }
@@ -172,7 +167,6 @@
 
 .ks-health__toolbar { margin-bottom: 1rem; }
 .ks-health__bar, .ks-health__fix { margin: 0; }
-.ks-health__table caption { caption-side: bottom; }
 .ks-health__clear { text-align: right; }
 .ks-health__list { overflow: hidden; border: 1px solid var(--ds-line); border-radius: var(--ds-radius-md); gap: 0; }
 .ks-health__list li.ks-doccard { border: 0; border-radius: 0; }
@@ -231,3 +225,25 @@
   font-weight: 600;
 }
 .ks-health__meta strong { color: var(--ds-foreground); font-weight: 500; }
+
+.ks-health__toolbar .ks-health__fix summary { color: var(--ds-muted); font-weight: 500; }
+@container (min-width: 55rem) {
+  .ks-health__toolbar > .ks-health__bar[data-view=table] { grid-area: 4 / 1 / 5 / -1; }
+}
+@container (max-width: 35rem) {
+  .ks-health__breakdown :is(th, td) { padding-inline: .25rem; font-size: .8125rem; white-space: normal; }
+}
+.ks-health__actions .ks-dim { font-weight: 400; }
+
+.ks-health__totals { margin-block: 1rem; }
+.ks-health__totals .ks-health__breakdown { margin: 0; }
+#links-breakdown-title { margin: 1rem 0 .5rem; }
+.ks-health__totals { margin-top: 0; }
+.ks-health__totals + details summary { font-weight: 500; }
+.ks-health__sort { margin-left: auto; text-align: right; font-size: .8125rem; color: var(--ds-muted); }
+.ks-health__title { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.ks-health__toolbar[data-compact=true] input, .ks-health__toolbar[data-compact=true] input::placeholder { font-size: .8125rem; }
+.ks-health__table[data-compact=true] th { font-weight: 500; }
+@media (max-width: 899px) {
+  .ks-health__toolbar .ks-more-queues > summary { max-width: 6rem; }
+}

@@ -183,7 +183,7 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
     setResult(null)
     try {
       const out = await actions.createProposal({ title: title.trim(), proposed_markdown: text, rationale: `${rationale.trim()}${locationNote(uri)}` })
-      showToast(`${title.trim()} sent for review`)
+      showToast(`${title.trim()} is sent for review`)
       setBaseline(snapshot)
       setResult({ ok: true, id: out.proposal_id })
     } catch (e) {
@@ -266,15 +266,12 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
             </div>
             <div className="ks-newdoc__uri" data-testid="new-uri" data-taken={taken ? 'true' : undefined}>
               {uri && collection ? <span className="ks-dim ks-address">Proposed address: {proposedAddress(uri, collection, title)}</span>
-                : <span className="ks-dim">{!slugify(title) ? 'Enter a title to see the address' : !pod ? 'Choose a collection to see the address' : 'Choose a folder to see the address'}</span>}
-              {(uri || answering) && <Disclosure summary="For developers">
-                {uri}
-                {result?.ok && <p>Proposal ID · {result.id}</p>}
-                {answering && <button type="button" className="ks-btn" onClick={() => {
-                  if (pane === 'preview') setPane('write')
-                  handle.current?.select(1, 1)
-                }}>Show file details</button>}
-              </Disclosure>}
+                : <span className="ks-dim">{!slugify(title) ? 'Enter a title to see the address' : !pod ? 'Choose a collection to see the proposed address.' : 'Choose a folder to see the address'}</span>}
+              {result?.ok ? <div className="ks-file-folds">
+                <Disclosure summary="Exact proposed address">{uri}</Disclosure>
+                <Disclosure summary="File details"><pre>{splitFrontmatter(text).frontmatter}</pre></Disclosure>
+                <Disclosure summary="Proposal ID">{result.id}</Disclosure>
+              </div> : uri && <Disclosure summary="For developers">{uri}</Disclosure>}
             </div>
           </div>
           <EditorToolbar pane={pane} onPane={setPane} onFrontmatter={() => setDrawerOpen(true)} />
@@ -287,7 +284,6 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
                 onFoldChange={setHiddenLines}
                 key={editorKey}
                 initialText={text}
-                bodyFirst={answering}
                 lint={lint}
                 complete={complete}
                 onChange={(t) => {

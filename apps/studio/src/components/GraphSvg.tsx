@@ -106,7 +106,7 @@ export function GraphSvg({ model, hrefFor, kindOf, dimmed = () => false, onExpan
               data-kind={e.kind}
               data-dim={dim.get(e.from) || dim.get(e.to) ? 'true' : undefined}
               strokeWidth={e.width ?? style?.width ?? 1}
-              strokeDasharray={e.ghost ? '4 3' : style?.dash.length ? style.dash.join(' ') : undefined}
+              strokeDasharray={e.ghost || e.crossCollection ? '4 3' : style?.dash.length ? style.dash.join(' ') : undefined}
             />
           )
         })}

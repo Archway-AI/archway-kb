@@ -420,3 +420,6 @@
 
 .ks-edges summary { font-weight: 500; }
 .ks-edges section summary, .ks-edges .ks-map-link { font-size: .8125rem; font-weight: 500; }
+
+.ks-details > h3 { font-size: .875rem; font-weight: 500; }
+.ks-doctop__actions .ks-menu__item { color: var(--ds-muted); font-size: .8125rem; font-weight: 500; }

@@ -113,6 +113,7 @@ export function GraphScreen({ focus }: { focus?: string } = {}) {
 function Graph({ data, labels, index, initialFocus, loadingIndex }: { loadingIndex: boolean; data: KbVaultGraphResponse; labels: ReadonlyMap<string, string>; index: DocIndex | null; initialFocus: string | null }) {
   const { search } = useStudioLocation()
   const [url, setUrl] = useUrlState({ mode: '', view: '', focus: '', from: '', to: '', depth: '2', group: 'pods', set: '', selection: '' })
+  const group = url.group === 'collection-type' || url.group === 'types' ? url.group : 'pods'
   const mobile = useMediaQuery(MOBILE_QUERY)
   const { podScope } = usePodScope()
   const [now] = useState(Date.now)
@@ -148,6 +149,7 @@ function Graph({ data, labels, index, initialFocus, loadingIndex }: { loadingInd
     return setMembers(set, rows, now, orphanUris, pod, slug => labels.get(slug) ?? slug)
   }, [set, index, now, orphanUris, pod, selection, expired, labels])
   const inSet = members?.uris ?? null
+  const scopeDetail = [members?.detail, selection?.query].filter(Boolean).join(' · ')
   const dimmed = (n: ViewNode) => {
     if(pod && (n.kind==='group'?!(n.members??[]).some(u=>podOf(u)===pod):n.uri && podOf(n.uri)!==pod))return true
     if (!inSet) return false
@@ -183,7 +185,7 @@ function Graph({ data, labels, index, initialFocus, loadingIndex }: { loadingInd
       <div className="ks-controls ks-graph__filters">
         {overview && (
           <Select
-            value={tab === 'cluster' ? 'cluster' : url.group === 'types' ? 'types' : 'pods'}
+            value={tab === 'cluster' ? 'cluster' : group}
             onValueChange={g => setUrl(g === 'cluster' ? { mode: 'cluster' } : { mode: 'overview', group: g })}
           >
             <SelectTrigger aria-label="Group by" className="ks-graph__group">
@@ -191,6 +193,7 @@ function Graph({ data, labels, index, initialFocus, loadingIndex }: { loadingInd
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="pods"><span className="ks-dim">Group by</span> Collection</SelectItem>
+              <SelectItem value="collection-type"><span className="ks-dim">Group by</span> Collection and type</SelectItem>
               <SelectItem value="types"><span className="ks-dim">Group by</span> Type</SelectItem>
               <SelectItem value="cluster"><span className="ks-dim">Group by</span> Documents</SelectItem>
             </SelectContent>
@@ -214,7 +217,7 @@ function Graph({ data, labels, index, initialFocus, loadingIndex }: { loadingInd
       {members ? (
         <div className="ks-notice ks-graph__set" data-tone="warning" role="status" data-testid="set-banner" data-size={members.uris.size}>
           <span>
-            Highlighting <strong data-metric>{members.uris.size.toLocaleString()}</strong> document{members.uris.size === 1 ? '' : 's'} from {members.label} <span className="ks-muted">{members.detail}</span>
+            Highlighting <strong data-metric>{members.uris.size.toLocaleString()}</strong> document{members.uris.size === 1 ? '' : 's'} from {members.label} <span className="ks-muted">{scopeDetail}</span>
           </span>
           <StudioLink href={members.back.href + (selection ? (members.back.href.includes('?') ? '&' : '?') + 'selection=' + selection.key : '')} className="ks-btn" data-testid="set-back">
             {members.back.label}
@@ -249,7 +252,7 @@ function Graph({ data, labels, index, initialFocus, loadingIndex }: { loadingInd
           from={url.from || null}
           to={url.to || null}
           depth={url.depth === '3' ? 3 : 2}
-          group={url.group === 'types' ? 'types' : 'pods'}
+          group={group}
           label={label}
           view={view}
           hrefFor={hrefFor}
@@ -284,6 +287,8 @@ function QuestionStage(props: {
   onPickFocus: (uri: string) => void
 }) {
   const { tab, data, index, byUri, focusNode, label } = props
+  const [source, setSource] = useState<string>()
+  const narrow = useMediaQuery(MOBILE_QUERY)
   const [expanded, setExpanded] = useState<{ focus: string | null; sectors: ReadonlySet<string> }>({ focus: null, sectors: new Set() })
   const sectors = expanded.focus === focusNode?.uri ? expanded.sectors : new Set<string>()
   const lineageDocs = useMemo(
@@ -311,14 +316,20 @@ function QuestionStage(props: {
     const b = props.to ? byUri.get(props.to) : undefined
     if (!a || !b) return <p className="ks-card ks-dim ks-graph__prompt">Choose two documents to see up to three paths.</p>
     model = pathView({ from: a, to: b, byUri, edges: data.edges })
-  } else if (tab === 'overview') model = overviewView({ nodes: data.nodes, edges: data.edges, group: props.group, labelOf: props.group === 'pods' ? label : (k) => k })
+  } else if (tab === 'overview') model = overviewView({ nodes: data.nodes, edges: data.edges, group: props.group, labelOf: label, source, narrow })
   if (!model) return <p className="ks-card ks-dim">This document is outside your view.</p>
   return (
     <ModelStage
       {...props}
       model={model}
+      onSource={setSource}
       onExpand={(s) => setExpanded({ focus: focusNode?.uri ?? null, sectors: new Set([...sectors, s]) })}
-      groupHref={(k) => (props.group === 'pods' ? `/library?pod=${encodeURIComponent(k)}` : `/library?type=${encodeURIComponent(k)}`)}
+      groupHref={(k) => {
+        if (props.group === 'pods') return `/library?pod=${encodeURIComponent(k)}`
+        if (props.group === 'types') return `/library?type=${encodeURIComponent(k)}`
+        const split = k.indexOf('/')
+        return '/library?' + new URLSearchParams({ pod: k.slice(0, split), type: k.slice(split + 1) })
+      }}
     />
   )
 }
@@ -353,10 +364,11 @@ function ImpactStage(props: Parameters<typeof QuestionStage>[0] & { focusNode: G
   return <ModelStage {...props} model={model} />
 }
 
-function summary(list: GraphViewModel['listModel']) {
+function summary(list: GraphViewModel['listModel'], asList: boolean) {
   const count = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`
   switch (list.kind) {
     case 'neighbourhood': {
+      if (asList) return count(list.groups.reduce((n, g) => n + g.rows.length, 0), 'connection')
       const incoming = new Set(list.groups.filter(g => g.side === 'in').flatMap(g => g.rows.filter(r => !r.ghost).map(r => r.uri)))
       const out = list.groups.filter(g => g.side === 'out').reduce((n,g) => n + g.rows.length, 0)
       return `${count(incoming.size, 'document')} link${incoming.size === 1 ? 's' : ''} here, ${count(out, 'link')} go${out === 1 ? 'es' : ''} out`
@@ -386,12 +398,14 @@ function ModelStage({
   onPickFocus,
   onExpand,
   groupHref,
-}: Parameters<typeof QuestionStage>[0] & { model: GraphViewModel; onExpand?: (sector: string) => void; groupHref?: (key: string) => string }) {
+  onSource,
+}: Parameters<typeof QuestionStage>[0] & { model: GraphViewModel; onSource?: (source: string) => void; onExpand?: (sector: string) => void; groupHref?: (key: string) => string }) {
+  const source = model.listModel.kind === 'overview' ? model.listModel.source : undefined
   const inspected = inspect && focusNode ? byUri.get(focusNode.uri) : undefined
   const overflowTotal = model.overflow.reduce((s, o) => s + o.count, 0)
   return (
     <>
-      {model.mode !== 'overview' && <p className="ks-graph__totals ks-muted" data-testid="graph-totals">{summary(model.listModel)}</p>}
+      {model.mode !== 'overview' && <p className="ks-graph__totals ks-muted" data-testid="graph-totals">{summary(model.listModel, view === 'list')}</p>}
       {model.warnings.length > 0 ? (
         <ul className="ks-graph__warnings" data-testid="graph-warnings">
           {model.warnings.map((w) => w.kind === 'outside-view' && w.text.includes(' replaced a document') ? (
@@ -408,6 +422,16 @@ function ModelStage({
       ) : null}
       <div className="ks-graph__stage" data-inspector={inspected ? 'open' : 'closed'}>
         <div className="ks-graph__viewport" data-testid="graph-viewport" data-view={view} data-set-size={inSet?.size ?? ''}>
+          {view === 'graph' && model.listModel.kind === 'overview' && model.listModel.source && (
+            <Select value={model.listModel.source} onValueChange={onSource}>
+              <SelectTrigger aria-label="Links from" className="mb-4 max-w-full">
+                <span className="ks-dim">Links from</span> <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {model.listModel.groups.map(g => <SelectItem key={g.key} value={g.key}>{g.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
           {model.empty && model.mode !== 'impact' && model.mode !== 'path' ? <p className="ks-dim ks-graph__empty">{model.empty}</p> : null}
           {view === 'list' || (model.empty && (model.mode === 'impact' || model.mode === 'path')) ? (
             <ListTwin describe={(uri) => {
@@ -415,14 +439,14 @@ function ModelStage({
               return doc ? [label(doc.pod), doc.lane === 'law' ? 'Rule' : 'Evidence'] : null
             }} model={model.listModel} dim={inSet ? (u) => !inSet.has(u) : undefined} groupHref={groupHref} />
           ) : model.empty && model.nodes.length <= 1 ? null : (
-            <div className="ks-graph__svg-wrap">
+            <div className="ks-graph__svg-wrap" data-source={source} key={source}>
               <GraphSvg model={model} hrefFor={hrefFor} kindOf={uri => {
                 const lane = byUri.get(uri)?.lane ?? index?.byUri.get(uri)?.document.lane
                 return lane ? lane === 'law' ? 'Rule' : 'Evidence' : undefined
               }} dimmed={dimmed} onExpand={onExpand} onFocusNode={focusNode ? () => onInspect(!inspect) : undefined} />
             </div>
           )}
-          {view === 'graph' && model.mode === 'overview' && <p className="ks-dim">Dashed lines cross from one collection to another.</p>}
+          {view === 'graph' && model.mode === 'overview' && model.listModel.kind === 'overview' && model.listModel.group !== 'types' && <p className="ks-dim">Dashed lines cross from one collection to another.</p>}
           {view === 'graph' && overflowTotal > 0 ? (
             <p className="ks-dim ks-graph__note" data-testid="graph-overflow">
               {overflowTotal.toLocaleString()} more not drawn. Use <strong>+N more</strong> to open a sector, or switch to List for every row.
@@ -515,6 +539,13 @@ function ClusterMap({
   ).join(' '), [filtered, byUri])
   const highlight = useMemo(() => (selected ? new Set([selected, ...neighborsOf(filtered.edges, selected)]) : highlightSet), [selected, filtered, highlightSet])
 
+  const neighbourhood = useMemo(() => {
+    if (!selected || selected !== focus.uri || !highlight || !focus.nonce || !filtered.nodes.some(n => n.uri === selected)) return filtered
+    return {
+      nodes: filtered.nodes.filter(n => highlight.has(n.uri)),
+      edges: filtered.edges.filter(e => highlight.has(e.src_uri) && highlight.has(e.dst_uri)),
+    }
+  }, [filtered, selected, highlight, focus])
   const select = (uri: string | null, center = false) => {
     setSelected(uri)
     if (center && uri) setFocus((f) => ({ uri, nonce: f.nonce + 1 }))
@@ -583,6 +614,13 @@ function ClusterMap({
           ))}
         </div>
 
+        {view === 'graph' && (
+          <div className="ks-graph__zoom" role="group" aria-label="Zoom">
+            <button type="button" className="ks-btn" onClick={() => api.current?.zoomOut()}>Zoom out</button>
+            <button type="button" className="ks-btn" onClick={() => api.current?.zoomIn()}>Zoom in</button>
+            <button type="button" className="ks-btn" onClick={() => { setFocus({ uri: null, nonce: 0 }); api.current?.fit() }}>Fit</button>
+          </div>
+        )}
         {allPods.length > 1 && <Disclosure summary={pods.size ? `More · ${pods.size} collections selected` : 'More'}>
           <div className="ks-graph__toggles" role="group" aria-label="Collections">
             <button type="button" className="ks-graph__toggle" aria-pressed={pods.size === 0} onClick={() => setPods(new Set())}>
@@ -604,8 +642,9 @@ function ClusterMap({
           ) : (
             <>
               <LinkGraphCanvas label={label} collection={collection}
-                nodes={filtered.nodes}
-                edges={filtered.edges}
+                focusedUri={neighbourhood !== filtered ? selected ?? undefined : undefined}
+                nodes={neighbourhood.nodes}
+                edges={neighbourhood.edges}
                 selected={selected}
                 highlight={highlight}
                 orphans={filtered.orphans}
@@ -617,17 +656,6 @@ function ClusterMap({
                 apiRef={api}
               />
               <p className="ks-visually-hidden">{sentences}</p>
-              <div className="ks-graph__zoom" role="group" aria-label="Zoom">
-                <button type="button" className="ks-btn" aria-label="Zoom in" onClick={() => api.current?.zoomIn()}>
-                  +
-                </button>
-                <button type="button" className="ks-btn" aria-label="Zoom out" onClick={() => api.current?.zoomOut()}>
-                  −
-                </button>
-                <button type="button" className="ks-btn" onClick={() => api.current?.fit()}>
-                  Fit
-                </button>
-              </div>
             </>
           )}
         </div>
@@ -737,9 +765,11 @@ function Inspector({
         </StudioLink>
       </div>
     }>
-      <h2>{node.title}</h2>
-      <p>{label(node.pod)}</p>
-      <LifecycleChip lifecycle={node.lifecycle} />
+      <header className="ks-inspector-heading">
+        <h2>{node.title}</h2>
+        <p>{label(node.pod)}</p>
+        <LifecycleChip lifecycle={node.lifecycle} />
+      </header>
       <dl className="ks-preview__props">
         <dt>Kind</dt><dd>{node.lane === 'law' ? 'Rule' : 'Evidence'}</dd>
         <dt>Type</dt><dd>{node.doc_type}</dd>

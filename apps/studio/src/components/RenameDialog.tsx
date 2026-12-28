@@ -98,7 +98,7 @@ export function RenameDialog({ open, onClose, documentId, uri, currentText }: { 
 
   const taken = plan?.ok === false && plan.error.includes('already exists')
   const previewButton = (
-    <button type="button" className={plan?.ok ? 'ks-btn' : 'ks-btn ks-btn--primary'} data-testid="rename-preview"
+    <button type="button" className={plan?.ok || taken || index.status !== "ready" || !target.trim() ? 'ks-btn' : 'ks-btn ks-btn--primary'} data-testid="rename-preview"
       onClick={preview} disabled={busy !== null || index.status !== 'ready' || target.trim() === '' || taken}>
       {busy === 'preview' ? 'Planning…' : 'Preview links'}
     </button>
@@ -179,6 +179,7 @@ export function RenameDialog({ open, onClose, documentId, uri, currentText }: { 
                 )
               })}
             </div>
+            <p className="ks-muted ks-typed-link">Knowledge checked only the links it can read.</p>
             {plan.edges.length > 0 && <p className="ks-muted ks-typed-link">
               Typed link: {Array.from(new Set(plan.edges.map(edge => index.data?.byUri.get(edge.srcUri)?.document.title ?? documentName(edge.srcUri)))).join(', ')}
             </p>}

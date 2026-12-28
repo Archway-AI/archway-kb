@@ -133,7 +133,7 @@ export function ListTwin({ model, dim, groupHref, describe }: { model: ListModel
             <thead>
               <tr>
                 <th scope="col">
-                  From {model.group === 'pods' ? 'collection' : 'type'}
+                  From {model.group === 'pods' ? 'collection' : model.group === 'types' ? 'type' : 'collection and type'}
                 </th>
                 <th scope="col">Documents</th>
                 {model.groups.map((g) => (
@@ -156,7 +156,7 @@ export function ListTwin({ model, dim, groupHref, describe }: { model: ListModel
                 </tr>
               ))}
             </tbody>
-            <tfoot><tr><td colSpan={model.groups.length + 2}>Select a {model.group === 'pods' ? 'collection' : 'type'} to open it in Library</td></tr></tfoot>
+            <tfoot><tr><td colSpan={model.groups.length + 2}>Select a {model.group === 'pods' ? 'collection' : model.group === 'types' ? 'type' : 'collection and type'} to open it in Library</td></tr></tfoot>
           </table>
         </div>
       )

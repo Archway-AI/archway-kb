@@ -193,7 +193,7 @@ export function PodCard({ pod, canManage, onDetach, onFailure }: { onFailure?: (
                     </DialogDescription>
                     <DialogFooter>
                       <Button disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
-                      <Button variant="danger" disabled={busy} onClick={detach} data-testid="detach-confirm">
+                      <Button variant="ink" disabled={busy} onClick={detach} data-testid="detach-confirm">
                         {busy ? 'Detaching…' : 'Detach collection'}
                       </Button>
                     </DialogFooter>
@@ -237,7 +237,7 @@ export function Snippet({ title, description, text, testId }: { title: string; d
         {text}
       </pre>
       {copied === 'failed' ? (
-        <p className="ks-notice" role="status">
+        <p className="ks-muted" role="status">
           Couldn&apos;t reach the clipboard. Select the text and copy it.
         </p>
       ) : null}
@@ -289,7 +289,7 @@ function Pods({ data, embedded }: { data: KbPodsResponse; embedded: boolean }) {
       <h1 className="ks-page__title">Collections</h1>
       <PageActions title="Collections">
         <StudioLink href="/pods/setup" className="ks-btn" data-testid="day0-link">Set up guide</StudioLink>
-        {data.can_manage && <StudioLink href="/pods?add=1" className="ks-btn" data-testid="add-collection">Add a collection</StudioLink>}
+        {data.can_manage && <StudioLink href="/pods?add=1" className="ks-btn ks-btn--primary ks-add-collection" data-testid="add-collection">Add a collection</StudioLink>}
       </PageActions>
       {!groups.length && <p>No collections in your view.</p>}
 
@@ -396,6 +396,7 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
   const [summary, setSummary] = useState<KbIndexSummary | null>(null)
   const set = <K extends keyof AttachForm>(key: K, value: AttachForm[K]) => setForm((f) => ({ ...f, [key]: value }))
 
+  const recovery = useRef<HTMLDivElement>(null)
   const indexFailed = message?.testId === 'attach-index-failed'
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -435,6 +436,10 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
     input.scrollIntoView({ block: 'center' })
   }, [duplicate, message])
 
+  useEffect(() => {
+    if (indexFailed) recovery.current?.scrollIntoView({ block: 'nearest' })
+  }, [indexFailed])
+
   const field = (key: 'path' | 'slug' | 'subdir' | 'title' | 'description' | 'group', label: string, placeholder: string, mono = false) => (
     <label className="ks-pods__field">
       <span>{label}</span>
@@ -453,7 +458,7 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
         aria-describedby={key === 'slug' && duplicate ? 'address-error' : undefined}
         data-testid={`attach-${key}`}
       />
-      {key === 'slug' && duplicate && <span id="address-error" role="alert" data-testid="attach-message">Address name already used</span>}
+      {key === 'slug' && duplicate && <span className="ks-notice" data-tone="danger" id="address-error" role="alert" data-testid="attach-message">Address name already used</span>}
       {key !== 'path' && <span className="ks-muted">Optional</span>}
       {key === 'path' && helper && <span className="ks-muted">{helper}</span>}
       {key === 'path' && missingPath && <span role="alert" data-testid="attach-message">{message.text}</span>}
@@ -464,20 +469,11 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
     <section className="ks-pods__panel" aria-label="Add a collection">
       <DraftGuard dirty={!indexFailed && JSON.stringify(form)!==JSON.stringify(EMPTY_ATTACH_FORM)} collection description="The new collection is not added yet. Your collection details will be lost."/>
       <PageActions title="Add a collection" back={{label:'Collections',href:'/pods'}}>
-        {duplicate && <span className="ks-pods__address-error">Address name already used</span>}
         <StudioLink href="/pods" className="ks-btn">Cancel</StudioLink>
-        <Button variant={indexFailed || duplicate ? 'secondary' : 'ink'} type="submit" form="attach-collection" disabled={busy || indexFailed} data-testid="attach-submit">
+        <Button variant={indexFailed ? "secondary" : "ink"} type="submit" form="attach-collection" disabled={busy || indexFailed} data-testid="attach-submit">
           {busy ? 'Adding…' : 'Add collection'}
         </Button>
       </PageActions>
-      {indexFailed && (
-        <div className="ks-notice ks-pods__row" data-tone="warning" role="alert" data-testid="attach-index-failed">
-          <span><strong>Folder attached. First index failed.</strong>{' '}
-            <span className="ks-muted">{message.text.replace('Folder attached. First index failed. ', '')}</span>
-          </span>
-          <StudioLink href="/pods" className="ks-btn">Open Collections</StudioLink>
-        </div>
-      )}
       <form id="attach-collection" className="ks-pods__form" onSubmit={submit} noValidate>
         {field('path', 'Folder on your Knowledge server', '/srv/pods/globex-site', true)}
       {message?.tone === 'danger' && !missingPath && !duplicate ? (
@@ -506,6 +502,14 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
             <strong>This folder may be outside your access</strong> · {principalPods ? hint : 'Shared and primary access excludes personal collections. Your account needs this folder’s address name.'}
           </p>
         ) : null}
+      {indexFailed && (
+        <div className="ks-notice ks-pods__row" data-tone="danger" role="alert" data-testid="attach-index-failed" ref={recovery}>
+          <span><strong>Folder attached. First index failed.</strong>{' '}
+            <span className="ks-muted">{message.text.replace('Folder attached. First index failed. ', '')}</span>
+          </span>
+          <StudioLink href="/pods" className="ks-btn">Open Collections</StudioLink>
+        </div>
+      )}
       </form>
       {summary && message?.tone === 'success' && <section role="status" className="ks-attach-result">
         <h2 data-testid="attach-message">{message.text}</h2>

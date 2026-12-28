@@ -166,7 +166,10 @@ function Health({ index }: { index: DocIndex }) {
   ]
   const [extraColumns, setExtraColumns] = useState(false)
   const [viewOpen, setViewOpen] = useState(false)
-  const primary = ['broken-links', 'no-summary', 'long-drafts', 'orphans']
+  const primary = narrow ? ['broken-links', 'no-summary'] : ['broken-links', 'no-summary', 'long-drafts', 'orphans']
+  const mapAction = hidden || !matches.length ? <Button variant="secondary" disabled>Open in Map</Button> :
+    <OpenInGraph set={{ source: 'queue', queue: selection.metric.id }} pod={pod} testId="open-in-graph"
+      filtered={query.trim() || type !== '*' || status !== '*' ? { query, type, status, uris: new Set(matches.map(r => r.uri)) } : undefined} />
   const more = METRIC_DEFS.filter(m => !primary.includes(m.id))
   const controls = (
     <div className="ks-health__actions">
@@ -182,40 +185,41 @@ function Health({ index }: { index: DocIndex }) {
             onClick={() => { setUrl({ view: v.id }); setViewOpen(false) }}>{v.label}</Button>)}
         </PopoverContent>
       </Popover>
-      {hidden || !matches.length ? <Button variant="secondary" disabled>Open in Map</Button> :
-        <OpenInGraph set={{ source: 'queue', queue: selection.metric.id }} pod={pod} testId="open-in-graph"
-        filtered={query.trim() || type !== '*' || status !== '*' ? { query, type, status, uris: new Set(matches.map(r => r.uri)) } : undefined} />}
+      {!narrow && mapAction}
     </div>
   )
   const collection = bases.status === 'ready' ? bases.data.bases.find(b => b.slug === pod) : undefined
   const emptyQueue = pod ? `Nothing in ${collection?.title ?? pod}.` : 'Queue is clear.'
-  const compact = !pod && !hidden && view === 'table' && metric.id !== 'broken-links' && primary.includes(metric.id)
+  const compact = !narrow && !pod && !hidden && view === 'table' && selection.rows !== null &&
+    primary.includes(metric.id) && !(metric.id === 'broken-links' && url.view === 'table')
+  const partialTable = view === 'table' && !hidden && matches.length > limit
   const information = (
-    <>
-      <div className="ks-health__bar" data-view={view}>
-        <p className="ks-health__meta">
-          <strong title={selection.metric.description}>{selection.metric.label}{!pod && view === 'list' && selection.rows !== null && ` · ${matches.length} document${matches.length === 1 ? '' : 's'}`}</strong>{' '}
-          {(pod || view !== 'list') && <span className="ks-dim">
-            {selection.rows === null ? graph.status === 'loading' ? 'Loading…' : 'Unavailable' : `${rows.length.toLocaleString()} of ${scoped.length.toLocaleString()} documents`}
-          </span>}
-        </p>
-      </div>
-
-      {guide && view === 'table' && !hidden && !!matches.length && graph.status !== 'error' && (
-        <Disclosure className="ks-health__fix" data-testid="how-to-fix" summary="How to fix">
-          {metric.id === 'broken-links' ? <p>Open the flagged line, fix the link and send the change for review.</p> :
-            <ol>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>}
-        </Disclosure>
-      )}
-    </>
+    <div className="ks-health__bar" data-view={view}>
+      <p className="ks-health__meta">
+        <strong title={selection.metric.description}>{selection.metric.label}{!pod && view === 'list' && selection.rows !== null && ` · ${matches.length} document${matches.length === 1 ? '' : 's'}`}</strong>{' '}
+        {(pod || view !== 'list') && <span className="ks-dim">
+          {selection.rows === null ? graph.status === 'loading' ? '···' : 'Unavailable' : `${rows.length.toLocaleString()} of ${scoped.length.toLocaleString()} documents`}
+        </span>}
+      </p>
+      {partialTable && <span className="ks-health__sort">Sorts the loaded rows</span>}
+    </div>
   )
-  const extended = extraColumns || metric.id === 'broken-links' || hidden
+  const help = guide && view === 'table' && !hidden && !!matches.length && graph.status !== 'error' && (
+    <Disclosure className="ks-health__fix" data-testid="how-to-fix" summary="How to fix">
+      {metric.id === 'broken-links' ? <p>Open the flagged line, fix the link and send the change for review.</p> :
+        <ol>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>}
+    </Disclosure>
+  )
+  const extended = extraColumns || (!compact && metric.id === 'broken-links') || hidden
   const columns: DataTableColumn<KbDocIndexRow>[] = [
     {
       id: 'title',
       label: 'Document',
       phone: 'primary',
-      cell: (r) => <a title={r.document.title} {...anchor(docPath(r.uri))}>{r.document.title}</a>,
+      cell: (r) => <div className="ks-health__title">
+        <a title={r.document.title} {...anchor(docPath(r.uri))}>{r.document.title}</a>
+        {!extended && <LifecycleChip lifecycle={r.document.lifecycle} />}
+      </div>,
       sort: (a, b) => a.document.title.localeCompare(b.document.title),
     },
     { id: 'reason', label: 'What is wrong', phone: 'secondary', cell: (r) => selection.metric.reason(r) },
@@ -254,8 +258,9 @@ function Health({ index }: { index: DocIndex }) {
             event.currentTarget.querySelector('summary')?.focus()
           }} summary={<>More{!primary.includes(metric.id) && ' · ' + metric.label}</>}>
             <div className="ks-card ks-filter-fields">
-              {compact && <>{controls}{information}</>}
-              {view === 'table' && metric.id !== 'broken-links' && !hidden && <label>
+              {narrow && mapAction}
+              {compact && <>{controls}{!partialTable && information}{help}</>}
+              {view === 'table' && (compact || metric.id !== 'broken-links') && !hidden && <label>
                 <input type="checkbox" checked={extraColumns} onChange={e => setExtraColumns(e.target.checked)} />
                 Show status, type and size
               </label>}
@@ -289,7 +294,8 @@ function Health({ index }: { index: DocIndex }) {
         >
           {!compact && controls}
         </ListControls>
-        {!compact && information}
+        {!compact && help}
+        {(!compact || partialTable) && information}
       </div>
 
       {graph.status === 'error' && <ErrorState title="Could not load link analysis" detail={metric.id === 'broken-links' ? 'You can still work through the broken links below.' : undefined} error={graph.error} onRetry={graph.reload} />}
@@ -316,8 +322,10 @@ function Health({ index }: { index: DocIndex }) {
       )}
       {selection.rows !== null && !hidden ? (
         <>
-          {(matches.length > 0 || !rows.length) && (view === 'table' ? (
-            <div className="ks-health__table" data-compact={compact} data-complete={matches.length <= limit}>
+          {narrow && !rows.length && metric.id === 'broken-links' ? (
+            <p className="ks-muted" role="status">No broken links.</p>
+          ) : (matches.length > 0 || !rows.length) && (view === 'table' ? (
+            <div className="ks-health__table" data-compact={compact}>
               <DataTable
                 label={selection.metric.label}
                 rows={matches.slice(0, limit)}
@@ -422,12 +430,7 @@ function LinksBreakdown({
         </table>
       </div>
     </section> : <p className="ks-muted">{limit}</p>}
-    <Disclosure summary="For developers">
-      {[...held.keys()].map(uri => <p key={uri}>{documentName(uri)} · <code>{uri}</code></p>)}
-      <p>Write frontmatter edges as [[pod://…]].</p>
-    <div className="ks-table-wrap">
-    <table className="ks-health__breakdown" data-testid="links-breakdown" data-operator={b.operator ? 'true' : 'false'} data-capped={capped ? 'true' : 'false'}>
-      <caption>
+      <h3 id="links-breakdown-title">
         Links breakdown
         {capped ? (
           <span className="ks-dim ks-health__capped" data-testid="links-breakdown-capped">
@@ -435,7 +438,9 @@ function LinksBreakdown({
             Showing first 500 unresolved links (capped).
           </span>
         ) : null}
-      </caption>
+      </h3>
+    <div className="ks-table-wrap ks-health__totals">
+    <table aria-labelledby="links-breakdown-title" className="ks-health__breakdown" data-testid="links-breakdown" data-operator={b.operator ? 'true' : 'false'} data-capped={capped ? 'true' : 'false'}>
       <thead>
         <tr>
           {cells.map(([label]) => (
@@ -456,6 +461,9 @@ function LinksBreakdown({
       </tbody>
     </table>
     </div>
+    <Disclosure summary="For developers">
+      {[...held.keys()].map(uri => <p key={uri}>{documentName(uri)} · <code>{uri}</code></p>)}
+      <p>Write frontmatter edges as [[pod://…]].</p>
     </Disclosure>
   </>
 }
@@ -536,7 +544,7 @@ function HealthTimeline({
           <h3 className="ks-timeline__head">
             {monthLabel(g.month)}{' '}
             <span className="ks-dim" data-metric>
-              · {g.rows.length.toLocaleString()} document{g.rows.length !== 1 && 's'}
+              {'· ' + g.rows.length.toLocaleString()} document{g.rows.length !== 1 && 's'}
             </span>
           </h3>
           <ol className="ks-timeline__rows">

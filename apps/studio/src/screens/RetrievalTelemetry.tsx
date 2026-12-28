@@ -3,12 +3,12 @@
 import { LockKeyhole } from 'lucide-react'
 import { classifyActor } from '../kb/actors.ts'
 import { Disclosure, EmptyState } from '@archwayai/ui/ui'
-import { SelectField, SidePanel } from '@archwayai/ui/ui'
+import { SidePanel } from '@archwayai/ui/ui'
 import { useEffect,useState } from 'react'
 import type { z } from 'zod'
 import type { KbRetrievalTelemetry } from '@archwayai/kb-contract'
 import { FiledTime } from '../components/FiledTime.tsx'
-import { ScopeSwitcher } from '../components/StudioShell.tsx'
+import { ScopeSwitcher, ToolbarSelect } from '../components/StudioShell.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
 import { MetricStrip } from '@archwayai/ui/ui'
 import { GAP_ROUTE_MISSING, KbHttpError } from '../kb/client.ts'
@@ -66,7 +66,7 @@ export function TelemetryPanel({
       <div className="ks-controls"><ScopeSwitcher /></div>
       <label className="ks-telemetry__tool">
 
-        <SelectField aria-label="Tool" value={tool || '*'} onValueChange={v => onTool(v === '*' ? '' : v)} options={[{value:'*', label:'All ways of asking'}, ...TELEMETRY_TOOLS.map(value => ({ value, label:toolNames[value] ?? value }))]} data-testid="telemetry-tool" />
+        <ToolbarSelect aria-label="Tool" value={tool || '*'} onValueChange={v => onTool(v === '*' ? '' : v)} options={[{value:'*', label:'All ways of asking'}, ...TELEMETRY_TOOLS.map(value => ({ value, label:toolNames[value] ?? value }))]} data-testid="telemetry-tool" />
       </label>
 
     </div>

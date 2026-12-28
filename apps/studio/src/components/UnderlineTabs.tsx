@@ -3,7 +3,7 @@ export interface UnderlineTab<T extends string> {
   id: T
   label: string
   /** Shown after the label in tabular figures. Null shows a dash: the count is not known yet. */
-  count?: number | null
+  count?: number | `${number}+` | null
   testId?: string
 }
 

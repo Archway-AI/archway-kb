@@ -48,10 +48,10 @@ const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticM
 describe('proposal list', () => {
   it('counts every status tab and filters by status', async () => {
     const { proposals } = await fresh().client.listProposals()
-    expect(countByStatus(proposals)).toEqual({ open: 5, accepted: 1, declined: 1, withdrawn: 1, all: 2 })
+    expect(countByStatus(proposals)).toEqual({ open: 5, accepted: 1, declined: 1, withdrawn: 1, all: 3 })
     expect(filterByStatus(proposals, 'open').every((p) => p.status === 'open')).toBe(true)
     expect(filterByStatus(proposals, 'withdrawn')).toHaveLength(1)
-    expect(filterByStatus(proposals, 'all')).toEqual(proposals.filter(p => p.status === 'accepted' || p.status === 'declined'))
+    expect(filterByStatus(proposals, 'all')).toEqual(proposals.filter(p => p.status !== 'open'))
   })
 
   it('renders title or target URI, author, time, status and decline code', async () => {

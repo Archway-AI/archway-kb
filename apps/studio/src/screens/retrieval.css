@@ -85,15 +85,9 @@
 }
 
 .ks-pack__budget {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-}
-
-.ks-pack__budget input {
-  width: 10rem;
-  accent-color: var(--ds-accent);
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ds-chart-teal);
 }
 
 .ks-meter {
@@ -337,8 +331,7 @@
 .ks-pack__text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ks-debug__filter, .ks-telemetry__tool { max-width: 100%; min-width: 0; }
-.ks-debug__filter > span, .ks-telemetry__tool > span, .ks-pack__budget > span { flex: none; white-space: nowrap; }
-.ks-pack__budget { flex-wrap: wrap; max-width: 100%; }
+.ks-debug__filter > span, .ks-telemetry__tool > span { flex: none; white-space: nowrap; }
 .ks-debug__filters .ks-controls, .ks-telemetry__controls .ks-controls { margin: 0; }
 .ks-debug__filters { align-items: center; }
 .ks-telemetry time { display: inline-block; overflow-wrap: normal; }
@@ -412,15 +405,12 @@
 .ks-customlens { flex-direction: row; flex-wrap: wrap; margin: 0; }
 .ks-customlens .ks-chips { gap: .75rem; }
 .ks-customlens details { margin-left: auto; }
-.ks-customlens [data-slot=select-field] { width: auto; }
 .ks-pack__layout aside, .ks-pack__sections { min-width: 0; }
-.ks-pack__layout .ks-meter, .ks-pack__tokens { margin: 0; }
-.ks-pack__layout .ks-meter { height: .375rem; }
-.ks-pack__layout .ks-meter__fill { background: var(--ds-success); }
+.ks-pack__tokens { margin: 0; }
 .ks-pack__layout .ks-pack__tokens [data-metric] { font-weight: 400; }
 .ks-pack__layout aside, .ks-pack .ks-pack__text { color: var(--ds-muted); }
 .ks-pack__layout h3 { color: var(--ds-foreground); }
-.ks-pack__sections th:nth-child(2) { width: 60%; }
+.ks-pack__sections th:nth-child(2) { width: 35%; }
 .ks-section-button small, .ks-hits__section .ks-dim { font-size: .8125rem; }
 .ks-pack h3 { margin-inline: -1rem; padding: 0 1rem .75rem; border-bottom: 1px solid var(--ds-line); }
 .ks-pack .ks-pack__text { background: none; padding: 0; margin: .875rem 0; max-height: none; }
@@ -469,6 +459,7 @@
 .ks-telemetry__list { padding: 0; }
 .ks-telemetry__list li { padding-block: .375rem; }
 .ks-telemetry__events .ks-linkbtn { text-decoration: none; text-align: left; overflow-wrap: anywhere; }
+.ks-telemetry ol .ks-num, .ks-report-note { font-size: .8125rem; }
 .ks-report-note { grid-column: 1/-1; margin: 0; }
 .ks-replay { margin: 0; padding: 0; border: 0; }
 .ks-replay dl { display: grid; grid-template-columns: 1fr auto; gap: .75rem; padding: 1rem; }
@@ -501,3 +492,8 @@
 .ks-replay dt + dd + dt { font-size: .75rem; }
 .ks-debug__results > p.ks-muted { font-size: .8125rem; }
 .ks-customlens .ks-choice { color: var(--ds-muted); }
+
+.ks-pack__layout aside > p, .ks-hits td[colspan] { color: var(--ds-muted); font-size: .8125rem; }
+
+.ks-asof > .ks-debug__filter { display: flex; flex-direction: column; align-items: flex-start; gap: .375rem; }
+.ks-pack__sections > p.ks-muted { padding: .75rem 1rem; font-size: .8125rem; }

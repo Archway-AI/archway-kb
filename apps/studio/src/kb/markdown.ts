@@ -49,7 +49,7 @@ export interface SplitMarkdown {
   bodyOffset: number
 }
 
-const FRONT = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/
+const FRONT = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/
 
 export function splitFrontmatter(text: string): SplitMarkdown {
   const m = FRONT.exec(text)

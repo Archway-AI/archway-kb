@@ -119,6 +119,8 @@ describe('neighbourhood', () => {
     expectClean(m)
     expect(m.nodes[0]?.kind).toBe('focus')
     const verbs = m.captions.map((c) => c.text)
+    expect(m.captions.length).toBe(m.edges.length)
+    expect(m.nodes[0]?.subtitle).toMatch(/active/)
     expect(verbs).toContain('Governs this')
     expect(verbs).toContain('This links to it')
     expect(m.listModel.kind).toBe('neighbourhood')
@@ -131,7 +133,7 @@ describe('neighbourhood', () => {
     expect(m.overflow.length).toBeGreaterThan(0)
     expect(m.nodes.some((n) => n.kind === 'more' && n.expand)).toBe(true)
     // At most four verb lanes per side.
-    for (const side of ['in', 'out']) expect(m.captions.filter((c) => c.key.startsWith('cap:' + side + ':')).length).toBeLessThanOrEqual(4)
+    for (const side of ['in', 'out']) expect(new Set(m.captions.filter((c) => c.key.startsWith('cap:' + side + ':')).map(c => c.text)).size).toBeLessThanOrEqual(4)
     // The List twin keeps every neighbour.
     const listed = m.listModel.kind === 'neighbourhood' ? m.listModel.groups.reduce((s, g) => s + g.rows.length, 0) : 0
     expect(listed).toBe(new Set(big.edges.filter((e) => e.src_uri === hub.uri || e.dst_uri === hub.uri).map((e) => `${e.src_uri === hub.uri ? 'out' : 'in'}:${e.kind}:${e.src_uri === hub.uri ? e.dst_uri : e.src_uri}`)).size)
@@ -268,8 +270,51 @@ describe('path', () => {
 })
 
 describe('overview', () => {
+  it('separates the same type in different collections and marks cross-collection links', () => {
+    const nodes = big.nodes.slice(0, 3).map((n, i) => ({
+      ...n, pod: i === 2 ? 'shared' : 'acme', doc_type: i === 1 ? 'runbook' : 'policy',
+    }))
+    const edges = nodes.slice(1).map(n => ({ ...big.edges[0]!, src_uri: nodes[0]!.uri, dst_uri: n.uri }))
+    const view = overviewView({ nodes, edges, group: 'collection-type' })
+    expect(view.nodes.map(n => n.label).sort()).toEqual(['acme policy', 'acme runbook', 'shared policy'])
+    expect(view.edges.filter(e => e.crossCollection)).toHaveLength(1)
+  })
+
+  it('keeps small collection groups together across three columns with a vertical link', () => {
+    const nodes = big.nodes.slice(0, 6).map((n, i) => ({
+      ...n, pod: i < 4 ? 'acme' : 'shared', doc_type: 'type-' + i,
+    }))
+    const edges = [[0, 2], [1, 2], [1, 3], [2, 5], [4, 5]].map(([a, b]) => ({
+      ...big.edges[0]!, src_uri: nodes[a!]!.uri, dst_uri: nodes[b!]!.uri,
+    }))
+    const view = overviewView({ nodes, edges, group: 'collection-type' })
+    expectClean(view)
+    expect(new Set(view.nodes.map(n => n.x)).size).toBe(3)
+    expect(view.edges.some(edge => edge.d.includes('V'))).toBe(true)
+    expect(view.edges.filter(edge => edge.crossCollection)).toHaveLength(1)
+  })
+
+  it('separates outgoing links by source on dense collection and type maps', () => {
+    const nodes = big.nodes.slice(0, 24).map((n, i) => ({ ...n, pod: 'acme', doc_type: 'type-' + i }))
+    const edges = nodes.flatMap(a => nodes.filter(b => b !== a).map(b => ({
+      ...big.edges[0]!, src_uri: a.uri, dst_uri: b.uri,
+    })))
+    for (const narrow of [false, true]) {
+      for (const source of ['acme/type-0', 'acme/type-17']) {
+        const view = overviewView({ nodes, edges, group: 'collection-type', source, narrow })
+        expectClean(view)
+        expect(view.nodes).toHaveLength(24)
+        expect(view.edges).toHaveLength(23)
+        expect(view.edges.every(edge => edge.from === 'g:' + source)).toBe(true)
+        expect(view.captions).toHaveLength(23)
+        if (view.listModel.kind !== 'overview') throw new Error('wrong list')
+        expect(view.listModel.matrix.flat().reduce((a, b) => a + b)).toBe(edges.length)
+      }
+    }
+  })
+
   it('aggregates pods and types into a collision-free box diagram and matrix', () => {
-    for (const group of ['pods', 'types'] as const) {
+    for (const group of ['pods', 'types', 'collection-type'] as const) {
       for (const g of [big, fx]) {
         const m = overviewView({ nodes: g.nodes, edges: g.edges, group })
         expectClean(m)

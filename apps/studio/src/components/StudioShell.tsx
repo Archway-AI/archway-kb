@@ -5,7 +5,7 @@ import { BookOpen, Search } from 'lucide-react'
 import { Demo } from './Demo.tsx'
 import { useContext, useEffect, useRef, type ReactNode } from 'react'
 import { AppFrame, type FrameIconName } from '@archwayai/ui/frame'
-import { Badge, Button, SelectField, Dialog, DialogContent, DialogTitle } from '@archwayai/ui/ui'
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, type SelectFieldProps, Dialog, DialogContent, DialogTitle } from '@archwayai/ui/ui'
 import { StudioLink, useBases, useDocIndex, useKb, useLiveStatus, usePodScope, useProposals, useStudioLocation, useStudioNavigate } from '../kb/context.tsx'
 import { uriFromSegments } from '../kb/paths.ts'
 import { podLabel, podLabels } from '../kb/pods.ts'
@@ -40,13 +40,14 @@ function ScopedTree({ onNavigate }: { onNavigate?: () => void }) {
   const bases = useBases()
   const { podScope } = usePodScope()
   const view = useCurrentView()
+  const { ui } = useKb()
   const labels = bases.status === 'ready' ? podLabels(bases.data.bases) : null
   if (index.status !== 'ready') return <p className="ks-dim ks-tree__empty">{index.status === 'error' ? 'Index unavailable' : 'Loading…'}</p>
   const scope = podScope && index.data.rows.some((r) => r.uri.startsWith(`pod://${podScope}/`)) ? podScope : null
   return (
     <LibraryTree
       rows={index.data.rows}
-      activeUri={currentDocUri(view)}
+      activeUri={currentDocUri(view) ?? (view.screen === 'library' ? ui.treeDocument : null)}
       podScope={scope}
       podLabel={labels ? (s) => labels.get(s) ?? s : undefined}
       onNavigate={onNavigate}
@@ -78,13 +79,28 @@ export function StatusPill() {
   )
 }
 
+export function ToolbarSelect({ options, value, onValueChange, className, ...props }: SelectFieldProps) {
+  return (
+    <div className={className ?? 'inline-flex'}>
+      <Select value={value} onValueChange={onValueChange}>
+        <SelectTrigger {...props}><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {options.map(option => (
+            <SelectItem key={option.value} value={option.value} disabled={option.disabled}>{option.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
 export function ScopeSwitcher() {
   const bases = useBases()
   const { podScope, setPodScope } = usePodScope()
   const options = bases.status === 'ready' ? bases.data.bases : []
   const known = podScope && options.some((b) => b.slug === podScope) ? podScope : ''
   return (
-    <SelectField
+    <ToolbarSelect
       aria-label="Collection"
       value={known || '*'}
       onValueChange={(v) => setPodScope(v === '*' ? null : v)}
@@ -148,7 +164,9 @@ function ShortcutsDialog() {
           {SHORTCUTS.map(([key, action]) => (
             <div key={key}>
               <dt>{action}</dt>
-              <dd><kbd className="ks-kbd">{key}</kbd></dd>
+              <dd>{key.split(' ').filter(part => part !== 'then' && part !== '/').map((part, i) =>
+                part === 'to' ? ' to ' : <kbd className="ks-kbd" key={i}>{part.toUpperCase()}</kbd>
+              )}</dd>
             </div>
           ))}
         </dl>
@@ -276,17 +294,25 @@ export function StudioShell({ children, embedded = false, agent = true }: { chil
             .filter((g) => (g.group === 'Knowledge settings') === settings)
             .map((g, i) => ({
               ...(i ? { label: g.group } : {}),
-              items: g.items.map((item) => ({
-                id: item.id,
-                href: item.href,
-                label: libraryDenied && (item.id === 'library' || item.id === 'proposals') ? item.label + ' —' : item.id === 'library' && index.status === 'loading' ? 'Library ···' : item.label,
-                ...(icons[item.id] ? { icon: icons[item.id]! } : {}),
-                ...(!libraryDenied && typeof item.badge === 'number' ? { count: item.badge } : {}),
-              })),
+              items: g.items.map((item) => {
+                const status = item.id === 'library' ? index.status : item.id === 'proposals' ? proposals.status : null
+                const unavailable = status && (libraryDenied || status === 'error')
+                const partial = item.id === 'proposals' && !!proposals.data?.nextCursor
+                return {
+                  id: item.id,
+                  href: item.href,
+                  label: unavailable ? item.label + ' —' : item.label,
+                  showZero: !partial,
+                  countAtLeast: partial,
+                  countLoading: !libraryDenied && status === 'loading',
+                  ...(icons[item.id] ? { icon: icons[item.id]! } : {}),
+                  ...(!unavailable && status === 'ready' && typeof item.badge === 'number' ? { count: item.badge } : {}),
+                }
+              }),
             })),
         }}
         title={SCREEN_TITLE[view.screen]}
-        titleBadge={demo ? <Badge>Sample data</Badge> : null}
+        titleBadge={demo ? <span className="ks-sample">Sample data</span> : null}
         search={search}
         account={{
           name: 'Local workspace',
@@ -295,16 +321,19 @@ export function StudioShell({ children, embedded = false, agent = true }: { chil
         }}
         assistant={agent ? { name: 'Assistant', open: ui.agent, onOpenChange: (agent) => setUi({ agent }), content: <KnowledgeAgentPanel inline /> } : undefined}
         actions={{
+          ...(newDoc && !(embedded && view.screen === 'library') && !denied && !(view.screen === 'home' && index.data?.rows.length === 0)
+            ? { primary: { label: 'New document', href: '/new' } } : {}),
           content: (
             <>
               {view.screen === 'home' && <div className="ks-scope"><ScopeSwitcher /></div>}
               {view.screen === 'home' && <button type="button" className="ks-btn ks-home-search" onClick={search.onOpen}><Search size={14} aria-hidden />Search Knowledge</button>}
-              {newDoc && (denied ? <Button disabled data-testid="new-document">New document</Button> :
-                <StudioLink className={view.screen === 'home' && index.data?.rows.length === 0 ? 'ks-btn' : 'ks-btn ks-btn--primary'} href="/new" data-testid="new-document">
-                  New document
-                </StudioLink>
-              )}
-              {embedded && view.screen === 'library' && <Browse embedded />}
+              {newDoc && denied && <Button disabled>New document</Button>}
+              {view.screen === 'home' && !denied && index.data?.rows.length === 0 &&
+                <StudioLink className="ks-btn" href="/new">New document</StudioLink>}
+              {embedded && view.screen === 'library' && <>
+                {newDoc && !denied && <StudioLink href="/new" className="ks-btn ks-btn--primary">New document</StudioLink>}
+                <Browse embedded />
+              </>}
             </>
           ),
         }}

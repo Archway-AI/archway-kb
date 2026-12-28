@@ -163,9 +163,9 @@ function Panel({ inline, onClose }: { inline: boolean; onClose: () => void }) {
         <section aria-label="MCP" className="ks-agent__mcp">
 
           {(live.status !== 'live' || !doc) && <div className="ks-agent__live">
-            {live.status !== 'live' && <span className="ks-agent__status" data-status={live.status}>
+            <span className="ks-agent__status" data-status={live.status}>
               {LIVE_LABEL[live.status]}
-            </span>}
+            </span>
             {!doc && <StudioLink className="ks-btn" href="/pods?connect=1" onClick={onClose}>Connect an agent</StudioLink>}
           </div>}
           <Disclosure summary="For developers">

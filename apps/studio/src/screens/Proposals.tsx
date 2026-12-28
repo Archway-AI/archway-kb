@@ -40,7 +40,7 @@ function useApproval() {
 export const PROPOSAL_TABS = ['open', 'accepted', 'declined', 'withdrawn', 'all'] as const
 export type ProposalTab = (typeof PROPOSAL_TABS)[number]
 
-const TAB_LABEL: Record<ProposalTab, string> = { open: 'Open', accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn', all: 'Decided' }
+const TAB_LABEL: Record<ProposalTab, string> = { open: 'Open', accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn', all: 'All' }
 const STATUS_TONE: Record<Status, ChipTone> = { open: 'info', accepted: 'success', declined: 'neutral', withdrawn: 'neutral' }
 
 export const DECLINE_LABEL: Record<DeclineCode, string> = {
@@ -54,12 +54,12 @@ export const DECLINE_LABEL: Record<DeclineCode, string> = {
 export function countByStatus(proposals: readonly Proposal[]): Record<ProposalTab, number> {
   const counts: Record<ProposalTab, number> = { open: 0, accepted: 0, declined: 0, withdrawn: 0, all: 0 }
   for (const p of proposals) counts[p.status]++
-  counts.all = counts.accepted + counts.declined
+  counts.all = counts.accepted + counts.declined + counts.withdrawn
   return counts
 }
 
 export const filterByStatus = (proposals: readonly Proposal[], tab: ProposalTab) => proposals.filter((p) =>
-  tab === 'all' ? p.status === 'accepted' || p.status === 'declined' : p.status === tab
+  tab === 'all' ? p.status !== 'open' : p.status === tab
 )
 
 /** The request body for a decision. A decline must carry a code; an empty note is left out. */
@@ -328,16 +328,16 @@ function BatchProgressNote({ progress, onRead }: { progress: BatchProgress; onRe
   const running = progress.done < progress.total
   return (
     <>
-      <p className="ks-notice ks-batch__progress" role="status" data-testid="batch-progress">
+      <div className="ks-notice ks-batch__progress" data-tone={progress.errors.length ? 'danger' : undefined} role="status" data-testid="batch-progress">
         <strong>{running
           ? `Accepting ${progress.label}: ${progress.done + 1} of ${progress.total}…`
           : `Approved ${progress.total - progress.errors.length} of ${progress.total} proposals`}</strong>
-        <span className="ks-muted">{!running && progress.approved.length > 0 && next}</span>
+        <span className="ks-muted">
+          {progress.errors.map((error, i) => <span key={i} role="alert" data-tone="danger" className="ks-field-error">{error} </span>)}
+          {!running && progress.approved.length > 0 && next}
+        </span>
         {!running && <Button onClick={onRead}>Read decisions</Button>}
-      </p>
-      {progress.errors.map((error, i) => (
-        <p key={i} className="ks-notice ks-batch-error" data-tone="danger" role="alert">{error}</p>
-      ))}
+      </div>
     </>
   )
 }
@@ -509,7 +509,8 @@ export function DecisionPanel({
   hold?: string | undefined
   onDecide: (decision: 'accept' | 'decline', code: DeclineCode | '', note: string) => void
 }) {
-  const approval = useApproval()
+  const effect = useApproval()
+  const approval = useContext(Demo) && !newDocument ? 'In sample data, approval updates this document immediately.' : effect
   const [declining, setDeclining] = useState(false)
   const [code, setCode] = useState<DeclineCode | ''>('')
   const [note, setNote] = useState('')
@@ -523,10 +524,10 @@ export function DecisionPanel({
   return (
     <div className="ks-proposals__decide" data-testid="decision-panel">
       {!declining && noteField}
-      {readOnly && <p className="ks-notice" data-tone="warning">This collection is read only · You can still decline with decision access.</p>}
       <p className="ks-muted">{approval} {!newDocument && 'Applying can overwrite other edits because the server does not check for overlaps.'}</p>
       {!ready && <p className="ks-muted">Approval is unavailable until the current document loads and you can review the change.</p>}
       {hold && <p className="ks-muted">{hold}</p>}
+      {readOnly && <p className="ks-notice" data-tone="warning">This collection is read only · You can still decline with decision access.</p>}
       <div className="ks-proposals__decide-row">
         <button type="button" className={declining ? 'ks-btn' : 'ks-btn ks-btn--primary'} disabled={busy || !ready || readOnly || !!hold} onClick={() => onDecide('accept', '', note)} data-testid="accept">
           {newDocument ? 'Approve new document' : 'Approve change'}
@@ -807,8 +808,14 @@ function Inbox({ requested }: { requested: string | null }) {
             setTab(t)
             setSelectedId(null)
           }}
-          tabs={PROPOSAL_TABS.map((t) => ({ id: t, label: TAB_LABEL[t], count: counts[t], testId: `tab-${t}` }))}
+          tabs={PROPOSAL_TABS.map((t) => ({
+            id: t,
+            label: TAB_LABEL[t],
+            count: !more ? counts[t] : t === 'open' && counts.open > 0 ? `${counts.open}+` : undefined,
+            testId: `tab-${t}`,
+          }))}
         />
+        {more && <p className="ks-muted ks-proposals__partial">Counts cover the proposals loaded so far.</p>}
         <div className="ks-proposal-scope">
           <div className="ks-scope"><ScopeSwitcher /></div>
           {tab === 'open' && shown.length > 0 && <Button aria-pressed={grouped} onClick={() => setGrouped(!grouped)}>
@@ -817,7 +824,7 @@ function Inbox({ requested }: { requested: string | null }) {
         </div>
       </div>
       {podScope && <p>Showing only proposals with a known target in this collection. Choose All collections for new documents and unavailable targets.</p>}
-      {more ? <p className="ks-dim ks-proposals__partial">Counts cover the proposals loaded so far.</p> : null}
+      {tab === 'all' && <p className="ks-muted">Accepted, declined and withdrawn proposals.</p>}
       {progress && <BatchProgressNote progress={progress} onRead={() => {
         setTab('accepted')
         setSelectedId(null)
@@ -971,6 +978,10 @@ export function ProposalDetail({
           readOnly={!!readOnly} newDocument={!p.target_document_id} title={p.title ?? targetTitle ?? (targetUri && documentName(targetUri)) ?? 'this proposal'} ready={source.status === 'ready'} busy={busy} onDecide={decide} />
       </>
     ) : null
+  const why = reasonForReview(p)
+  const marker = why.indexOf('Proposed location:')
+  const reason = marker < 0 ? why : why.slice(0, marker)
+  const proposedPath = marker < 0 ? null : why.slice(marker)
   return (
     <article className="ks-card ks-proposals__detail" data-testid="proposal-detail" aria-label="Proposal">
       <header className="ks-proposals__detail-head">
@@ -986,8 +997,9 @@ export function ProposalDetail({
       <section>
         <h3 className="ks-proposals__subhead">Why</h3>
         <p className="ks-proposals__rationale">
-          {reasonForReview(p)}
+          {reason}
         </p>
+        {proposedPath && <p className="ks-muted">{proposedPath}</p>}
       </section>
 
       {source.status !== 'ready' && <h3 className="ks-proposals__subhead">What changes</h3>}
@@ -1088,17 +1100,18 @@ function BatchReview({
           batch.map((p, i) => {
             const result = sources.data[i]
             return (
-              <Disclosure key={p.id} open summary={heading(p)}>
-                <ActorBadge proposedBy={p.proposed_by} />
-                <p>
-                  {reasonForReview(p)}
-                </p>
+              <article key={p.id}>
+                <header>
+                  <strong>{heading(p)}</strong>
+                  <div className="ks-muted">{classifyActor(p.proposed_by).name} · <FiledTime short iso={p.created_at} /></div>
+                  <p className="ks-muted">{reasonForReview(p)}</p>
+                </header>
                 {result?.status === 'fulfilled' ? (
                   <BatchChange proposal={p} source={result.value} knownUris={index.data?.knownUris ?? new Set()} />
                 ) : (
                   <ErrorState error={result?.reason} onRetry={sources.reload} />
                 )}
-              </Disclosure>
+              </article>
             )
           })
         )}
@@ -1165,7 +1178,9 @@ function BatchChange(props: ChangeProps) {
     <>
       <Change {...props} review={review} batch />
       {review.summary}
-      <ReviewTools review={review} source={props.source} proposed={props.proposal.proposed_markdown} showModes={false} />
+      {props.source && review.diff && <Disclosure summary="For developers">
+        <TargetDiff full source={props.source} proposed={props.proposal.proposed_markdown} mode={review.mode} preview={null} diff={review.diff} />
+      </Disclosure>}
     </>
   )
 }
@@ -1194,8 +1209,8 @@ function Change({ proposal: p, source, knownUris, batch, review: { mode, setMode
   const title = p.title ?? row?.document.title ?? 'New document'
   const body = splitFrontmatter(p.proposed_markdown).body
   const heading = body.match(/^\s*# (.+)\r?\n/)
-  const preview = <div className="ks-proposal-preview">
-    <strong>{title}</strong>
+  const preview = <div className={batch ? "ks-batch-preview" : "ks-proposal-preview"}>
+    {!batch && <strong>{title}</strong>}
     <MarkdownPreview body={heading?.[1]?.trim() === title ? body.slice(heading[0].length) : body} knownUris={knownUris} />
   </div>
   const modes = <Segmented label="Diff view" value={mode} onChange={setMode} options={DIFF_MODES} testId="diff-mode" />
@@ -1203,7 +1218,7 @@ function Change({ proposal: p, source, knownUris, batch, review: { mode, setMode
   return (
     <section ref={section} tabIndex={-1}>
       {changed && <p className="ks-notice" data-tone="warning"><strong>The document changed after filing</strong> <span className="ks-muted">Compare both versions.</span></p>}
-      <h3 className="ks-proposals__subhead">What changes</h3>
+      {!batch && <h3 className="ks-proposals__subhead">What changes</h3>}
       {rename && <p>{rename} This request comes from their note. Approval alone does not rename the file.</p>}
       {special && source ? <>
         {modes}
@@ -1215,7 +1230,7 @@ function Change({ proposal: p, source, knownUris, batch, review: { mode, setMode
             ? 'Text rebuilt from sections. Formatting may differ and empty headings may be missing.'
             : special === 'Large change'
               ? `Approximate comparison · ${splitLines(source.markdown).length.toLocaleString()} current lines, ${splitLines(p.proposed_markdown).length.toLocaleString()} proposed. Review the full document before approval.`
-              : 'The proposed text matches the current document.'}</p>
+              : 'There is no change to approve.'}</p>
           {row && <StudioLink href={'/doc/' + uriSegments(row.uri).join('/')}><ChevronRight size={14} aria-hidden /> Open document</StudioLink>}
         </section>
         {mode !== 'unified' && comparison}

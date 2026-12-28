@@ -42,7 +42,7 @@ export function SendForReview({
 }) {
   const enabled = !checking && errors === 0 && changed && rationale.trim() !== '' && !proposing
   return (
-    <Button variant={enabled ? 'ink' : 'secondary'} data-testid="propose-update" disabled={!enabled} onClick={onSend}>
+    <Button variant="ink" data-testid="propose-update" disabled={!enabled} onClick={onSend}>
       {proposing ? 'Filing…' : 'Send for review'}
     </Button>
   )
@@ -99,6 +99,8 @@ function EditorLoader(props: DocProps) {
     return (
       <div className="ks-page">
         <PageActions title={props.title} back={{ label: 'Library', href: '/library' }}>
+          <Button disabled>Preview</Button>
+          <Button disabled>Details</Button>
           {closed && <Button onClick={() => setClosed(false)}>Show review</Button>}
         </PageActions>
         <div className="ks-editor__layout ks-edit-layout" data-details={closed}>
@@ -199,7 +201,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
     setProposalError(null)
     try {
       const out = await actions.createProposal({ target: id, proposed_markdown: text, rationale: rationale.trim() })
-      showToast(`${title} sent for review`)
+      showToast(`${title} is sent for review`)
       setSubmitted({ text, rationale })
       setProposal({ id: out.proposal_id, status: out.status })
     } catch (e) {
@@ -257,6 +259,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
         <PageActions title={title} back={{ label: 'Library', href: '/library' }}>
           <Button className="ks-edit-preview" onClick={() => setPane(pane === 'preview' ? 'write' : 'preview')}>{pane === 'preview' ? 'Write' : 'Preview'}</Button>
           <Button data-testid="frontmatter-open" onClick={e => { detailsTrigger.current = e.currentTarget; setDrawerOpen(true) }}>Details</Button>
+          {checks && <Button data-testid="rename-open" onClick={() => setRenameOpen(true)}>Rename</Button>}
           {closed && <Button onClick={() => setClosed(false)}>Show review</Button>}
         </PageActions>
         {source.origin === 'composed' ? (
@@ -280,7 +283,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
                 <StudioLink className="ks-btn" href={`/doc/${segments.join('/')}`}>Back to the document</StudioLink>
                 {phone && !closed && <Button onClick={() => setClosed(true)}>Close review</Button>}
                 {discardInMenu && discard}
-                <Button data-testid="rename-open" onClick={() => setRenameOpen(true)}>Rename</Button>
+                {!checks && <Button data-testid="rename-open" onClick={() => setRenameOpen(true)}>Rename</Button>}
                 <p data-testid="frontmatter-status" data-valid={!checking && frontmatter === 0}>
                   {checking ? 'Checking details…' : frontmatter === 0 ? 'Details valid' : `Details: ${frontmatter} problem${frontmatter === 1 ? '' : 's'}`}
                 </p>
@@ -319,11 +322,6 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
             />
             {!checks && !excerptOnly && comparison}
             <p className="ks-muted">Others can edit meanwhile. Overlaps aren’t checked.</p>
-            {proposalError ? (
-              <div className="ks-notice" data-tone="danger" role="alert">
-                Could not send for review {proposalError !== 'Request unavailable' && proposalError}
-              </div>
-            ) : null}
             {proposal ? (
               <div className="ks-banner" role="status" data-testid="proposal-result">
                 Proposal sent ({proposal.status}). The document is unchanged.{' '}
@@ -332,6 +330,11 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
             ) : null}
           </div>
           {!checking && !checks && diagnostics.length > 0 && problems}
+          {proposalError ? (
+            <div className="ks-notice" data-tone="danger" role="alert">
+              Could not send for review {proposalError !== 'Request unavailable' && proposalError}
+            </div>
+          ) : null}
           <footer>
             <SendForReview onSend={propose} checking={checking} errors={errors} changed={!proposal || dirty} rationale={rationale} proposing={proposing} />
             {!discardInMenu && discard}

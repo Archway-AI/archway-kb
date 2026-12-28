@@ -155,7 +155,7 @@ function mulberry32(seed: number) {
 }
 
 /** Seeded positions: each pod gets an anchor on a ring and its nodes scatter around it, from a hash of the URI. */
-export function seedLayout(nodes: readonly Pick<KbVaultGraphNode, 'uri' | 'pod'>[], edges: readonly Pick<KbVaultGraphEdge, 'src_uri' | 'dst_uri'>[]): Layout {
+export function seedLayout(nodes: readonly Pick<KbVaultGraphNode, 'uri' | 'pod'>[], edges: readonly Pick<KbVaultGraphEdge, 'src_uri' | 'dst_uri'>[], focus?: string): Layout {
   const n = nodes.length
   const uris = nodes.map((d) => d.uri)
   const index = new Map(uris.map((u, i) => [u, i]))
@@ -193,6 +193,10 @@ export function seedLayout(nodes: readonly Pick<KbVaultGraphNode, 'uri' | 'pod'>
     L.x[i] = a.x + dist * Math.cos(angle)
     L.y[i] = a.y + dist * Math.sin(angle)
   })
+  if (focus && index.has(focus)) {
+    arrangeFocused(L, focus, false)
+    L.alpha = 0
+  }
   const pairs = edges
     .map((e) => [index.get(e.src_uri), index.get(e.dst_uri)] as const)
     .filter((p): p is readonly [number, number] => p[0] !== undefined && p[1] !== undefined && p[0] !== p[1])
@@ -200,6 +204,27 @@ export function seedLayout(nodes: readonly Pick<KbVaultGraphNode, 'uri' | 'pod'>
   L.dst = Int32Array.from(pairs.map((p) => p[1]))
   L.weight = Float64Array.from(pairs.map(([s, t]) => (nodes[s]?.pod === nodes[t]?.pod ? 1 : LAYOUT_PARAMS.crossPodSpring)))
   return L
+}
+
+/** Reserve the centre row for the selected title when three labels cannot fit across. */
+export function arrangeFocused(layout: Layout, focus: string, narrow: boolean) {
+  const neighbours = layout.uris.length - 1
+  const left = Math.ceil(neighbours / 2)
+  let position = 0
+  layout.uris.forEach((uri, i) => {
+    if (uri === focus) {
+      layout.x[i] = layout.y[i] = 0
+      return
+    }
+    const first = position < left
+    const count = first ? left : neighbours - left
+    const row = narrow
+      ? position - left + (first ? 0 : 1)
+      : (first ? position : position - left) - (count - 1) / 2
+    layout.x[i] = (first ? -1 : 1) * (narrow ? 100 : 150)
+    layout.y[i] = row * (narrow ? 54 : 72)
+    position++
+  })
 }
 
 /** One integration step: grid-bounded repulsion, edge springs, pod and center gravity, damping. Returns the energy. */

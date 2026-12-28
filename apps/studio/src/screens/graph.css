@@ -130,20 +130,7 @@
   cursor: grabbing;
 }
 
-.ks-graph__zoom {
-  position: absolute;
-  top: 0.625rem;
-  right: 0.625rem;
-  display: flex;
-  gap: 0.25rem;
-}
-
-.ks-graph__zoom .ks-btn {
-  min-height: 2rem;
-  min-width: 2rem;
-  padding: 0 0.5rem;
-  box-shadow: var(--ds-shadow-card);
-}
+.ks-graph__zoom { display: flex; flex-wrap: wrap; gap: .5rem; }
 
 .ks-graph__inspector {
   display: flex;
@@ -305,9 +292,10 @@
   list-style: none;
   padding: 0.3125rem 0.75rem;
   border: 1px solid var(--ds-line);
-  border-radius: var(--ds-radius-pill);
-  font-size: 0.8125rem;
-  color: var(--ds-muted);
+  border-radius: var(--ds-radius-sm);
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--ds-foreground);
   cursor: pointer;
 }
 
@@ -572,7 +560,7 @@
 }
 
 .ks-picker__title {
-  font-size: 0.875rem;
+  font-size: .8125rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -691,10 +679,9 @@
 @media (min-width: 1024px) {
   .ks-graph { column-gap: .625rem; }
   .ks-graph__filters { display: contents; }
-  .ks-graph__filters > .ks-graph__legend-pill { order: 1; margin-inline-start: auto; }
+  .ks-graph__filters > .ks-graph__legend-pill { margin-inline-start: 0; }
   .ks-graph__filters ~ :not(.ks-graph__totals) { order: 2; }
   .ks-graph[data-tab='lineage'] .ks-graph__warnings { order: 3; }
-  .ks-graph[data-tab='neighbourhood']:not(:has(.ks-graph__set)) .ks-graph__totals,
   .ks-graph[data-tab='impact'] .ks-graph__totals { margin-left: 0; }
   .ks-graph[data-tab='impact'] [data-testid='impact-depth'] { margin-left: auto; }
   .ks-graph:is([data-tab='impact'], :has(.ks-graph__set)) .ks-graph__legend-pill { margin-left: 0; }
@@ -718,3 +705,35 @@
 .ks-gsvg__captions text { font-size: .75rem; color: var(--ds-dim); fill: currentColor; }
 .ks-gsvg__node .ks-gsvg__caption { font-size: .8125rem; color: var(--ds-muted); }
 .ks-twin__matrix .ks-twin__num span { color: var(--ds-foreground); }
+
+.ks-graph__group .ks-dim { font-weight: 400; }
+.ks-graph__viewport > p.ks-dim, .ks-graph__neighbors .ks-dim,
+.aui-side-panel__body:has(.ks-graph__neighbors) .ks-preview__props dd { font-size: .8125rem; }
+.ks-graph__toggles[aria-label='Edge kinds'] button { color: var(--ds-muted); font-weight: 400; }
+.ks-graph__toggles[aria-label='Edge kinds'] button[data-kind=related][aria-pressed=true] { color: var(--ds-foreground); font-weight: 500; }
+.ks-graph .ks-table td[colspan] { font-size: .8125rem; color: var(--ds-muted); }
+.ks-graph .ks-empty-result strong { font-size: .9375rem; font-weight: 600; color: var(--ds-foreground); }
+
+@media (min-width: 1024px) {
+  .ks-graph[data-tab=neighbourhood]:has(.ks-graph__legend-pill[open]) .ks-graph__legend-pill { order: 1; margin-left: auto; }
+  .ks-graph[data-tab=neighbourhood]:has(.ks-graph__legend-pill[open]) .ks-graph__totals { margin-left: 0; }
+}
+.ks-gsvg__captions text { paint-order: stroke; stroke: var(--ds-card); stroke-width: 5px; }
+
+.ks-inspector-heading { display: grid; gap: .375rem; justify-items: start; }
+.ks-inspector-heading :is(h2, p) { margin: 0; }
+.ks-inspector-heading h2 { font-size: 1rem; font-weight: 600; }
+.ks-inspector-heading ~ details > summary { font-weight: 500; }
+.ks-picker__option { position: relative; padding-right: 2.25rem; }
+.ks-picker__option[aria-selected=true]::after {
+  content: '↵'; position: absolute; right: .5rem; top: 50%; transform: translateY(-50%);
+  padding: .125rem .25rem; border: 1px solid var(--ds-line); border-radius: .25rem; color: var(--ds-muted);
+}
+.ks-graph .ks-empty-result > svg { box-sizing: content-box; padding: .75rem; background: var(--ds-subtle); border-radius: .5rem; }
+
+@media (min-width: 900px) {
+  .ks-graph__canvas-wrap[data-focused=true] { height: clamp(20rem, 38vh, 26rem); }
+}
+@media (max-width: 640px) {
+  .ks-graph__svg-wrap[data-source] .ks-gsvg { min-width: 0; }
+}

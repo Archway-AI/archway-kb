@@ -1,13 +1,13 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
-import { EditorState } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers, highlightActiveLine, tooltips } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { useEffect, useRef, useState } from 'react'
+import { Compartment, EditorSelection, EditorState, type Range, type Transaction } from '@codemirror/state'
+import { Decoration, EditorView, keymap, lineNumbers, highlightActiveLine, tooltips } from '@codemirror/view'
+import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint'
 import { splitFrontmatter } from '../kb/markdown.ts'
-import { foldedRanges, codeFolding, foldEffect, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { syntaxTree, unfoldAll, foldedRanges, codeFolding, foldEffect, unfoldEffect, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { autocompletion, completionKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { tags as t } from '@lezer/highlight'
 import type { LintDiagnostic } from '../kb/lint.ts'
@@ -56,6 +56,125 @@ const theme = EditorView.theme({
   '.cm-completionDetail': { fontFamily: 'var(--ds-font-sans)', fontSize: '13px', marginTop: '4px', fontStyle: 'normal', color: 'var(--ds-dim)', marginLeft: '0' },
 })
 
+/** Only decorate source ranges. CodeMirror owns the original text and undo history. */
+export function writingDecorations(state: EditorState) {
+  const marks: Range<Decoration>[] = []
+  const mark = (from: number, to: number, name: string) => {
+    if (to > from) marks.push(Decoration.mark({ class: 'ks-write-' + name }).range(from, to))
+  }
+  syntaxTree(state).iterate({
+    enter({ name, from, to, node }) {
+      if (name === 'FencedCode' || name === 'CodeBlock' || name === 'InlineCode') {
+        mark(from, to, 'code')
+        return false
+      }
+      if (name.startsWith('ATXHeading')) mark(from, to, name === 'ATXHeading1' ? 'title' : 'heading')
+      if (name === 'HeaderMark' || name === 'EmphasisMark') mark(from, to, 'sign')
+      if (name === 'ListMark' && !/^\d/.test(state.sliceDoc(from, to))) mark(from, to, 'bullet')
+      if (name === 'Link' && state.doc.sliceString(from, from + 2) !== '[[') {
+        const end = node.getChild('LinkMark', 'LinkMark')
+        if (end && end.to < to) {
+          mark(from, from + 1, 'sign')
+          mark(end.from, to, 'sign')
+          mark(from + 1, end.from, 'link')
+        }
+      }
+    },
+  })
+  for (const match of state.doc.toString().matchAll(/\[\[([^\]\n|]+)\|([^\]\n]+)\]\]/g)) {
+    const start = match.index
+    if (/Code/.test(syntaxTree(state).resolveInner(start, 1).name)) continue
+    const label = start + match[1].length + 3
+    const end = start + match[0].length
+    mark(start, label, 'sign')
+    mark(label, end - 2, 'link')
+    mark(end - 2, end, 'sign')
+  }
+  return Decoration.set(marks, true)
+}
+
+function detailsFold(state: EditorState) {
+  const offset = splitFrontmatter(state.doc.toString()).bodyOffset
+  const fold = foldedRanges(state).iter()
+  const effects = []
+  if (fold.value) effects.push(unfoldEffect.of({ from: fold.from, to: fold.to }))
+  if (offset) effects.push(foldEffect.of({ from: 0, to: offset }))
+  return {
+    effects,
+    selection: state.selection.ranges.some(r => r.from < offset) ? { anchor: offset } : undefined,
+  }
+}
+
+// Write guards edits at dispatch because CodeMirror history bypasses filters.
+export function protectDetails(tr: Transaction) {
+  if (tr.isUserEvent('undo') || tr.isUserEvent('redo')) {
+    // Restore the entire step, including its history annotations. The restored
+    // file may have a different delimiter position or no details at all.
+    return tr.startState.update(tr, { sequential: true, filter: false, ...detailsFold(tr.state) })
+  }
+  const fold = foldedRanges(tr.startState).iter()
+  if (!fold.value || fold.from !== 0) return tr
+  const start = fold.to
+  let touches = false
+  tr.changes.iterChangedRanges(from => { if (from < start) touches = true })
+  if (touches) return null
+  const { ranges, mainIndex } = tr.newSelection
+  const needsBreak = start === tr.startState.doc.length && tr.startState.doc.lineAt(start).from !== start
+  if (needsBreak && (tr.docChanged || tr.isUserEvent('input.prepareComposition'))) {
+    // The closing delimiter was the last line. Keep its separator in the same
+    // undo step as the first input, including paste, drop and composition.
+    const separator = tr.docChanged && tr.newDoc.lineAt(start).to === start ? 0 : 1
+    return tr.startState.update(tr, {
+      sequential: true,
+      changes: separator ? { from: start, insert: tr.startState.lineBreak } : undefined,
+    }, {
+      sequential: true,
+      selection: EditorSelection.create(ranges.map(r =>
+        EditorSelection.range(Math.max(start + 1, r.anchor + separator), Math.max(start + 1, r.head + separator))), mainIndex),
+      effects: [unfoldEffect.of({ from: 0, to: start }), foldEffect.of({ from: 0, to: start + 1 })],
+    })
+  }
+  if (ranges.every(range => range.from >= start)) return tr
+  if (tr.docChanged) return null
+  return tr.startState.update({
+    selection: EditorSelection.create(ranges.map(r =>
+      EditorSelection.range(Math.max(start, r.anchor), Math.max(start, r.head))), mainIndex),
+    scrollIntoView: tr.scrollIntoView,
+  })
+}
+
+export const clipboardLines = EditorView.clipboardInputFilter.of((text, state) =>
+  text.replace(/\r\n?|\n/g, state.lineBreak))
+
+const preparedBody = new WeakMap<EditorView, EditorState['doc']>()
+
+const writing = [
+  // Changing the folded range during IME composition replaces the DOM node
+  // that holds provisional text. Prepare the boundary before that node exists.
+  EditorView.domEventHandlers({
+    compositionstart(_event, view) {
+      const before = view.state.doc
+      view.dispatch({ userEvent: 'input.prepareComposition' })
+      if (view.state.doc !== before) preparedBody.set(view, view.state.doc)
+    },
+    compositionend(event, view) {
+      const empty = preparedBody.get(view)
+      preparedBody.delete(view)
+      if (empty && !event.data) queueMicrotask(() => {
+        // Only remove our separator when the composition left no text.
+        if (view.state.doc.eq(empty)) undo(view)
+      })
+    },
+  }),
+  EditorView.atomicRanges.of(view => foldedRanges(view.state)),
+  EditorView.editorAttributes.of({ class: 'ks-writing' }),
+  EditorView.decorations.compute(['doc'], writingDecorations),
+  lineNumbers({ formatNumber(line, state) {
+    const hidden = hiddenLines(state)
+    return line === 1 ? '1' : String(line - hidden)
+  } }),
+]
+
 function hiddenLines(state: EditorState) {
   const fold = foldedRanges(state).iter()
   return fold.value && fold.from === 0 ? state.doc.lineAt(fold.to).number - Number(fold.to === state.doc.lineAt(fold.to).from) : 0
@@ -66,7 +185,9 @@ export function checkSelection(state: EditorState, from: number, to: number) {
     const prefix = state.sliceDoc().slice(0, offset)
     return prefix.split(state.lineBreak).join('\n').length
   }
-  return { anchor: position(from), head: position(to) }
+  const anchor = position(from)
+  const fold = foldedRanges(state).iter()
+  return { anchor, head: position(to), inDetails: !!fold.value && anchor >= fold.from && anchor < fold.to }
 }
 
 export interface MarkdownEditorHandle {
@@ -77,7 +198,6 @@ export interface MarkdownEditorHandle {
 
 export function MarkdownEditor({
   initialText,
-  bodyFirst = false,
   lint,
   onChange,
   onReady,
@@ -85,8 +205,6 @@ export function MarkdownEditor({
   complete,
 }: {
   initialText: string
-  /** Start a question draft at its heading. Details remain accessible through the form. */
-  bodyFirst?: boolean
   lint: (text: string) => LintDiagnostic[]
   onChange: (text: string) => void
   onFoldChange?: (lines: number) => void
@@ -94,6 +212,8 @@ export function MarkdownEditor({
   /** Ranked link targets for what follows an open `[[`. Without it, `[[` does nothing special. */
   complete?: (query: string) => WikilinkOption[]
 }) {
+  const [raw, setRaw] = useState(false)
+  const toggle = useRef<() => void>(() => {})
   const host = useRef<HTMLDivElement>(null)
   const latest = useRef({ lint, onChange, onReady, onFoldChange, complete })
   useEffect(() => {
@@ -103,18 +223,24 @@ export function MarkdownEditor({
   useEffect(() => {
     const parent = host.current
     if (!parent) return
+    const mode = new Compartment()
     const view = new EditorView({
       parent,
+      dispatchTransactions(transactions, editor) {
+        for (const transaction of transactions) {
+          const next = mode.get(transaction.startState) === writing ? protectDetails(transaction) : transaction
+          if (!next) break
+          editor.update([next])
+          if (next !== transaction) break
+        }
+      },
       state: EditorState.create({
         doc: initialText,
         extensions: [
           EditorState.lineSeparator.of(initialText.includes('\r\n') ? '\r\n' : '\n'),
-          codeFolding(bodyFirst ? { placeholderDOM: () => document.createElement('span') } : { placeholderText: 'Show file details' }),
-          lineNumbers({ formatNumber(line, state) {
-            const hidden = hiddenLines(state)
-            if (bodyFirst && hidden && line === 1) return '1'
-            return line <= hidden ? '' : String(line - hidden)
-          } }),
+          clipboardLines,
+          codeFolding({ placeholderDOM: () => document.createElement('span') }),
+          mode.of(writing),
           highlightActiveLine(),
           history(),
           autocompletion({ aboveCursor: true, override: [(ctx: CompletionContext) => wikilinkSource(ctx, latest.current.complete)], icons: false, activateOnTyping: true }),
@@ -151,25 +277,41 @@ export function MarkdownEditor({
         ],
       }),
     })
-    const offset = splitFrontmatter(view.state.doc.toString()).bodyOffset
+    const foldDetails = () => view.dispatch(detailsFold(view.state))
     const problem = latest.current.lint(initialText).find(d => d.rule === 'frontmatter-yaml')
+    const showSource = () => {
+      unfoldAll(view)
+      view.dispatch({ effects: mode.reconfigure(lineNumbers()) })
+      setRaw(true)
+      view.focus()
+    }
     if (problem) {
+      showSource()
       view.dispatch({ selection: checkSelection(view.state, problem.from, problem.from), scrollIntoView: true })
-    } else if (offset > 0) {
-      view.dispatch({
-        effects: foldEffect.of({ from: 0, to: bodyFirst ? offset : offset - 1 }),
-        selection: bodyFirst ? { anchor: offset } : undefined,
-      })
+    } else foldDetails()
+    toggle.current = () => {
+      if (mode.get(view.state) === writing) showSource()
+      else {
+        view.dispatch({ effects: mode.reconfigure(writing) })
+        foldDetails()
+        setRaw(false)
+        view.focus()
+      }
     }
     latest.current.onReady?.({
       select: (from, to) => {
         const selection = checkSelection(view.state, from, to)
+        if (selection.inDetails) showSource()
         view.dispatch({ selection, scrollIntoView: true })
         view.focus()
       },
       replaceAll: (next) => {
-        const head = Math.min(view.state.selection.main.head, next.length)
-        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next }, selection: { anchor: head } })
+        // Details and draft restoration explicitly replace the whole file.
+        unfoldAll(view)
+        const insert = view.state.toText(next)
+        const head = Math.min(view.state.selection.main.head, insert.length)
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert }, selection: { anchor: head }, annotations: isolateHistory.of('full') })
+        if (mode.get(view.state) === writing) foldDetails()
       },
     })
     return () => view.destroy()
@@ -177,7 +319,11 @@ export function MarkdownEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return <div className="ks-editor__host" data-testid="editor" ref={host} />
+  return <div className="ks-editor__host" data-testid="editor">
+    <div ref={host} />
+    <button type="button" className="ks-source-toggle" data-testid="source-toggle" aria-pressed={raw}
+      onClick={() => toggle.current()}>{raw ? 'Back to Write' : 'For developers'}</button>
+  </div>
 }
 
 /** `[[` opens a completion over link targets; picking one writes `[[pod://…|Title]]`, eating an auto-typed `]]`. */

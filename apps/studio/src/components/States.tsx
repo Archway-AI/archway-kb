@@ -33,7 +33,7 @@ export function failureReason(error: unknown): string {
   if (error instanceof ZodError) return 'The server returned data Knowledge could not read.'
   if (error instanceof KbHttpError) {
     if (error.code === GAP_ROUTE_MISSING) return 'This server does not offer this route yet.'
-    if (error.status === 401) return 'This server needs an access key. Open Knowledge from Console, or ask the person who runs the server.'
+    if (error.status === 401) return 'This server needs an access key. Open Knowledge from Console or ask the person who runs Knowledge for access.'
     if (error.status === 403) {
       const reason = error.message.trim()
       return !reason || /^(forbidden|this principal may not do that)\.?$/i.test(reason)
@@ -69,7 +69,7 @@ export function ErrorState({ error, onRetry, home, title, detail }: { detail?: s
       : access ? 'This server needs an access key' : title ?? reason
     const description = access ? <>
       {denied ? keyDenied ? 'This access key cannot read Knowledge.' : 'Ask your workspace administrator for access.'
-        : 'Open Knowledge from Console, or ask the person who runs the server.'}
+        : 'Open Knowledge from Console or ask the person who runs Knowledge for access.'}
       {denied && error.message && !/^(Request unavailable|forbidden|This access key cannot read Knowledge\.?)$/i.test(error.message) && ' ' + error.message}
     </> : correction ? reason : 'Knowledge did not return the document list.'
     return <EmptyState role="alert" title={message} description={description}

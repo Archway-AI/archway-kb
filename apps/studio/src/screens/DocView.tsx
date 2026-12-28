@@ -37,7 +37,7 @@ export function DocScreen({ segments }: { segments: string[] }) {
     return (
       <div className="ks-page">
         <PageActions title={segments.at(-1)?.replace(/\.md$/, '').replaceAll('-', ' ') || 'Document'} back={{ label: 'Library', href: '/library' }} />
-        <EmptyState role="alert" icon={<Search size={18} />} title="No document at this address"
+        <EmptyState role="alert" icon={<Search />} title="No document at this address"
           description={uri ? segments[0] + ' / ' + readablePath(uri).replaceAll('-', ' ') : segments.join(' / ')}
           primaryLabel="Back to Library" primaryHref="/library" LinkComponent={StudioLink}>
           <Disclosure summary="For developers">{uri ?? segments.join('/')}</Disclosure>
@@ -286,24 +286,19 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
   const more = (
     <AgentMenu onPack={() => setUi({ agent: true })} onSearch={() => setQuestion(doc.title)} debugHref={debugHref}>
       {close => <>
-        {!wide && <><Browse />{!url.as_of && <button type="button" className="ks-menu__item" data-testid="doc-as-of-open"
+        {!wide && <><button type="button" className="ks-menu__item" role="menuitem" data-testid="browse-button"
+          onClick={() => { close(); setUi({ tree: true }) }}>Folders</button>{!url.as_of && <button type="button" className="ks-menu__item" data-testid="doc-as-of-open"
           onClick={() => { close(); setDateOpen(true) }}>View as of</button>}</>}
-        {!wide && tocItems.length > 0 && <Disclosure summary="On this page">
-          <nav className="ks-docrail__toc" aria-label="On this page" onClick={close}>
-            <Contents items={tocItems} />
-          </nav>
-        </Disclosure>}
         {!wide && read.status === 'ready' && graph.status === 'ready' && (
           <button type="button" role="menuitem" className="ks-menu__item" onClick={() => { close(); setRailOpen('preview') }}>
             Preview connections
           </button>
         )}
-        {!wide && metadata}
         <button type="button" className="ks-menu__item" onClick={copyUri} data-testid="copy-uri">Copy agent address</button>
       </>}
     </AgentMenu>
   )
-  const copy = <button className="ks-btn" type="button" disabled={read.status !== 'ready'} onClick={copyForAgent}>Copy for an agent</button>
+  const copy = <button className="ks-btn ks-copy-agent" type="button" disabled={read.status !== 'ready'} onClick={copyForAgent}>Copy for an agent</button>
   const actions = wide ? <>{picker}{more}{copy}</> : <>{copy}{(dateOpen || url.as_of) && picker}{more}</>
   const showDetails = railOpen ?? navigation.mode === 'next'
   const header = (
@@ -344,7 +339,7 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
               <div><dt>{dates.start}</dt><dd>{doc.valid_from ? shortDate(doc.valid_from) : 'No start date'} {dates.note}</dd></div>
               {doc.valid_until && <div><dt>{dates.end}</dt><dd>{shortDate(doc.valid_until)}</dd></div>}
               {doc.supersedes && <div><dt>Replaces</dt><dd>{previous ? previous.document.title : 'Outside your view'}</dd></div>}
-              <div><dt>{wide ? 'Who can see it' : 'Who sees it'}</dt><dd>{visibility(doc, podTitle)}</dd></div>
+              <div><dt>Who sees it</dt><dd>{visibility(doc, podTitle)}</dd></div>
               <div><dt>Changed</dt><dd>{shortDate(row.updated_at)}</dd></div>
             </dl>
             {graph.status === 'ready' && <EdgesRail collection={podTitle} graph={graph.data} uri={row.uri} />}
@@ -405,7 +400,7 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
               ? <StudioLink href={docPath(predecessor.uri)}>{predecessor.document.title}</StudioLink>
               : 'Outside your view'}</dd></div>}
             <div>
-              <dt>{wide ? 'Who can see it' : 'Who sees it'}</dt>
+              <dt>Who sees it</dt>
               <dd>{visibility(doc, podTitle)}</dd>
             </div>
             <div>
@@ -433,7 +428,12 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
 
           {wide && navigation.mode === 'host' && <div className="ks-doctop__actions">{actions}</div>}
           {graph.status !== 'error' && rail}
-          {wide && metadata}
+          {!wide && tocItems.length > 0 && <Disclosure summary="On this page">
+          <nav className="ks-docrail__toc" aria-label="On this page">
+            <Contents items={tocItems} />
+          </nav>
+        </Disclosure>}
+          {metadata}
           {graph.status === 'error' && <><h3>Connections</h3><ErrorState title="Could not load links" error={graph.error} onRetry={graph.reload} /></>}
         </aside>
   )

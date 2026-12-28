@@ -15,8 +15,8 @@ import { useStudioLocation } from '../kb/navigation.tsx'
 import { useUrlState } from '../kb/url-state.ts'
 import { DEFAULT_LENS_ID, LENS_PRESETS, lensPreset, type Lens } from '../kb/lenses.ts'
 import { sectionTokens } from '../kb/markdown.ts'
-import { MetricStrip, SelectField } from '@archwayai/ui/ui'
-import { ScopeSwitcher } from '../components/StudioShell.tsx'
+import { MetricStrip } from '@archwayai/ui/ui'
+import { ScopeSwitcher, ToolbarSelect } from '../components/StudioShell.tsx'
 import { podOf, readableWikilinks, uriSegments } from '../kb/paths.ts'
 import { podLabels } from '../kb/pods.ts'
 import { telemetryWindow } from '../kb/telemetry.ts'
@@ -135,7 +135,6 @@ export function RetrievalScreen() {
   const query = draft.for === submitted.query ? draft.text : submitted.query
   const setQuery = (text: string) => setDraft({ for: submitted.query, text })
   const [budget, setBudget] = useState(4000)
-  const [adjusting, setAdjusting] = useState(false)
 
   const run = (next: Partial<Submitted>) => {
     const merged = { ...submitted, ...next }
@@ -205,24 +204,18 @@ export function RetrievalScreen() {
                 <input id="ks-debug-query" className="ks-input" type="search" autoComplete="off" value={query} placeholder="Ask what an agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="debug-query" />
               </label>
               {tab === 'pack' && (
-                <SelectField className="ks-room" aria-label="Room" value={String(budget)} onValueChange={value => {
-                  setAdjusting(value === 'adjust')
-                  if (value !== 'adjust') setBudget(Number(value))
-                }} options={[...ROOM_OPTIONS, {value: 'adjust', label: 'Adjust room…'}]} />
+                <ToolbarSelect className="ks-room" aria-label="Room" value={String(budget)} onValueChange={value => setBudget(Number(value))}
+                  options={ROOM_OPTIONS} />
               )}
               <button type="submit" className="ks-btn ks-btn--primary" data-testid="debug-run" disabled={searching || !query.trim() || (tab === 'scores' && !activeLens)}>
                 {searching ? 'Searching' : tab === 'pack' ? 'Preview' : 'Search'}
               </button>
             </div>
-            {tab === 'pack' && adjusting && <label className="ks-pack__budget">
-              Room <input type="range" min={256} max={8000} step={256} value={budget} onChange={e => setBudget(Number(e.target.value))} aria-valuetext={`${budget} tokens`} />
-              <button className="ks-btn" type="button" onClick={() => setAdjusting(false)}>Done</button>
-            </label>}
             <div className="ks-debug__filters">
               {tab === 'pack' && <span className="ks-muted">Uses your access across collections. Search test roles and type filters do not apply.</span>}
               {tab === 'scores' && (
                 <label className="ks-debug__filter">
-                  <SelectField aria-label="Ask as" value={submitted.lensId}
+                  <ToolbarSelect aria-label="Ask as" value={submitted.lensId}
                     options={[...LENS_PRESETS.map(p => ({value:p.id, label:p.label})), {value:CUSTOM_LENS_ID,label:'Custom'}]}
                     onValueChange={lensId => {
                       if (lensId !== CUSTOM_LENS_ID) return run({ lensId, query: query.trim() || submitted.query })
@@ -232,13 +225,13 @@ export function RetrievalScreen() {
                 </label>
               )}
               <label className="ks-debug__filter">
-                <SelectField aria-label="Look in" value={submitted.intent}
+                <ToolbarSelect aria-label="Look in" value={submitted.intent}
                   options={INTENTS.map(value => ({ value, label: value === 'both' ? 'Rules and evidence' : value === 'law' ? 'Rules' : 'Evidence' }))}
                   onValueChange={v => run({ intent: v as IntentValue, query: query.trim() || submitted.query })} />
               </label>
               {tab === 'scores' && <div className="ks-controls">
                 <ScopeSwitcher />
-                <SelectField aria-label="Type" value={url.type || '*'} onValueChange={v => setUrl({type:v === '*' ? null : v})}
+                <ToolbarSelect aria-label="Type" value={url.type || '*'} onValueChange={v => setUrl({type:v === '*' ? null : v})}
                   options={[{value:'*',label:'All types'}, ...[...new Set([...types, ...(url.type ? [url.type] : [])])].map(value => ({value,label:value}))]} />
               </div>}
               <AsOfControl value={url.as_of} marks={marks} onChange={(v) => setUrl({ as_of: v || null })} />
@@ -301,7 +294,7 @@ export function RetrievalScreen() {
               </>
             ) : null
           ) : (
-            <ContextPack query={submitted.query} intent={submitted.intent} budget={budget} asOf={asOf} />
+            <ContextPack query={submitted.query} intent={submitted.intent} budget={budget} onBudget={setBudget} asOf={asOf} />
           )}
         </>
       )}
@@ -417,7 +410,7 @@ function CustomLensBuilder({
   return (
     <div className="ks-customlens" data-testid="custom-lens">
       <label className="ks-debug__filter">
-        <SelectField aria-label="Access level" value={clearance} onValueChange={value => onChange({clearance:value})} options={CLEARANCES.map(value => ({value,label:value.charAt(0).toUpperCase()+value.slice(1)}))} data-testid="custom-clearance" />
+        <ToolbarSelect aria-label="Access level" value={clearance} onValueChange={value => onChange({clearance:value})} options={CLEARANCES.map(value => ({value,label:value.charAt(0).toUpperCase()+value.slice(1)}))} data-testid="custom-clearance" />
       </label>
       <div className="ks-chips" role="group" aria-label="Scopes">
         {options.map((s) => (
@@ -584,7 +577,7 @@ export function loadContextPack(client: Pick<KbClient, 'hydrate'>, { query, inte
 /** `useAsync` key for the pack: any input change, `as_of` included, refetches. */
 export const contextPackKey = ({ query, intent, budget, asOf }: PackRequest) => JSON.stringify({ query, intent, budget, asOf })
 
-function ContextPack(req: PackRequest) {
+function ContextPack({ onBudget, ...req }: PackRequest & { onBudget: (value: number) => void }) {
   const { budget } = req
   const { client } = useKb()
   const [selected, setSelected] = useState('')
@@ -600,27 +593,27 @@ function ContextPack(req: PackRequest) {
         <aside className="ks-card">
           <h3>Room for {budget.toLocaleString()} tokens</h3>
           {pack.status === 'error' && <p>Usage unavailable</p>}
-          {pack.status === 'ready' && <>
-          <div className="ks-meter" role="meter" aria-valuemin={0} aria-valuemax={pack.data.token_budget} aria-valuenow={pack.data.tokens_used} aria-label="Tokens used">
-            <div className="ks-meter__fill" style={{ width: `${Math.min(100, (pack.data.tokens_used / pack.data.token_budget) * 100)}%` }} />
-          </div>
+          <input className="ks-pack__budget" type="range" aria-label="Room" min={0} max={ROOM_OPTIONS.length - 1}
+            value={ROOM_OPTIONS.findIndex(option => option.value === String(budget))}
+            onChange={e => onBudget(Number(ROOM_OPTIONS[e.target.valueAsNumber]!.value))}
+            aria-valuetext={`${budget.toLocaleString()} tokens`} />
           <span className="ks-dim">256 to 8,000 tokens</span>
-          <p className="ks-pack__tokens" data-testid="context-tokens">
-            <span data-metric>{pack.data.tokens_used.toLocaleString()}</span> tokens used · {pack.data.items.length} sections from {new Set(pack.data.items.map(item => item.uri)).size} documents
-          </p>
-          </>}
+          {pack.status === 'ready' && <p className="ks-pack__tokens" data-testid="context-tokens">
+            <span data-metric role="meter" aria-label="Tokens used" aria-valuemin={0}
+              aria-valuemax={pack.data.token_budget} aria-valuenow={pack.data.tokens_used}>{pack.data.tokens_used.toLocaleString()}</span> tokens used · {pack.data.items.length} sections{pack.data.items.length > 0 && ` from ${new Set(pack.data.items.map(item => item.uri)).size} documents`}
+          </p>}
         </aside>
         {pack.status === 'loading' && <Loading onRetry={pack.reload} label="Loading sections…" />}
         {pack.status !== 'loading' && <div className="ks-pack__sections">
           <div className="ks-table-wrap"><table className="ks-table ks-stacked">
-            <thead><tr>{['', 'Section, in the order given', 'Collection', 'Tokens'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{['', 'Section, in the order given', ...(pack.data?.items.length ? ['Document'] : []), 'Collection', 'Tokens'].map(h => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>{pack.status === 'ready' && pack.data.items.map((item,i) => (
               <tr key={item.chunk_id}>
                 <td data-label="Place">{i + 1}</td>
                 <td><button type="button" className="ks-section-button" aria-expanded={selected === item.chunk_id} onClick={() => setSelected(selected === item.chunk_id ? '' : item.chunk_id)}>
-                  {index.data?.byUri.get(item.uri)?.document.title ?? item.breadcrumb ?? 'Read section'}
-                  <small className="ks-dim" style={{display:'block'}}>{item.breadcrumb?.split(' > ').slice(1).join(' · ')}</small>
+                  {item.breadcrumb?.split(' > ').slice(1).join(' · ') || 'Overview'}
                 </button></td>
+                <td data-label="Document">{index.data?.byUri.get(item.uri)?.document.title ?? item.breadcrumb?.split(' > ')[0] ?? '—'}</td>
                 <td data-label="Collection">{labels.get(podOf(item.uri)) ?? podOf(item.uri)}</td>
                 <td data-label="Tokens">{sectionTokens(item.text)}</td>
               </tr>
@@ -634,7 +627,7 @@ function ContextPack(req: PackRequest) {
               {preview !== section.text && <pre className="ks-pack__text">{section.text}</pre>}
             </Disclosure>
           </section>}
-          {pack.status === 'ready' && !pack.data.items.length && <p className="ks-notice">No sections for this task. Try a word from a document title.</p>}
+          {pack.status === 'ready' && !pack.data.items.length && <p className="ks-muted">No sections for this task. Try words from a document title.</p>}
           {pack.status === 'error' && <ErrorState title="Could not load sections" error={pack.error} onRetry={pack.reload} />}
         </div>}
       </div>
