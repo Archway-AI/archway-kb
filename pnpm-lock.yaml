@@ -20,8 +20,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/kb-contract
       '@archwayai/ui':
-        specifier: file:archwayai-ui-0.14.0.tgz
-        version: file:apps/studio/archwayai-ui-0.14.0.tgz(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.15.0
+        version: 0.15.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@codemirror/autocomplete':
         specifier: ^6.20.4
         version: 6.20.4
@@ -174,9 +174,8 @@ packages:
       '@archwayai/cms-core':
         optional: true
 
-  '@archwayai/ui@file:apps/studio/archwayai-ui-0.14.0.tgz':
-    resolution: {integrity: sha512-wU9NVzcH6jYuG/pevhOiFzrgG15k06lHe4uw7EbvQnpZ5I9D8xtS7sB4qSqR9YpMQhb6QFLF2K0/yiSDfk99/w==, tarball: file:apps/studio/archwayai-ui-0.14.0.tgz}
-    version: 0.14.0
+  '@archwayai/ui@0.15.0':
+    resolution: {integrity: sha512-k1SlxggXCeHRa2V8GR+wk4E31Ym1N77Ak9EM+6bzACfKQL1gyiPZ4WN42c2oHWMHcUd6afI89e6JBXSOppUdQQ==}
     engines: {node: '>=22.6.0', pnpm: '>=10.0.0'}
     peerDependencies:
       lucide-react: '>=0.445 <2'
@@ -3003,7 +3002,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@archwayai/ui@file:apps/studio/archwayai-ui-0.14.0.tgz(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@archwayai/ui@0.15.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       clsx: 2.1.1
       radix-ui: 1.9.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
