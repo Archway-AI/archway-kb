@@ -44,8 +44,8 @@ const theme = EditorView.theme({
   '.cm-activeLine': { backgroundColor: 'var(--ds-subtle)' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--ds-accent-soft)' },
-  '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline wavy var(--ds-danger)' },
-  '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline wavy var(--ds-warning)' },
+  '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline var(--ds-danger)' },
+  '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline var(--ds-muted)' },
   '.cm-lintRange-info': { backgroundImage: 'none', textDecoration: 'underline wavy var(--ds-accent)' },
   '.cm-tooltip': { backgroundColor: 'var(--ds-card)', border: '1px solid var(--ds-line)', borderRadius: 'var(--ds-radius-md)' },
   '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--ds-font-sans)', fontSize: '14px', minWidth: 'min(22rem, 80vw)', maxHeight: '16rem' },
@@ -69,7 +69,8 @@ export function writingDecorations(state: EditorState) {
         return false
       }
       if (name.startsWith('ATXHeading')) mark(from, to, name === 'ATXHeading1' ? 'title' : 'heading')
-      if (name === 'HeaderMark' || name === 'EmphasisMark') mark(from, to, 'sign')
+      if (name === 'HeaderMark') mark(from, to + (state.sliceDoc(to, to + 1) === ' ' ? 1 : 0), 'sign')
+      if (name === 'EmphasisMark') mark(from, to, 'sign')
       if (name === 'ListMark' && !/^\d/.test(state.sliceDoc(from, to))) mark(from, to, 'bullet')
       if (name === 'Link' && state.doc.sliceString(from, from + 2) !== '[[') {
         const end = node.getChild('LinkMark', 'LinkMark')
@@ -169,16 +170,8 @@ const writing = [
   EditorView.atomicRanges.of(view => foldedRanges(view.state)),
   EditorView.editorAttributes.of({ class: 'ks-writing' }),
   EditorView.decorations.compute(['doc'], writingDecorations),
-  lineNumbers({ formatNumber(line, state) {
-    const hidden = hiddenLines(state)
-    return line === 1 ? '1' : String(line - hidden)
-  } }),
+  lineNumbers(),
 ]
-
-function hiddenLines(state: EditorState) {
-  const fold = foldedRanges(state).iter()
-  return fold.value && fold.from === 0 ? state.doc.lineAt(fold.to).number - Number(fold.to === state.doc.lineAt(fold.to).from) : 0
-}
 
 export function checkSelection(state: EditorState, from: number, to: number) {
   const position = (offset: number) => {
@@ -201,13 +194,11 @@ export function MarkdownEditor({
   lint,
   onChange,
   onReady,
-  onFoldChange,
   complete,
 }: {
   initialText: string
   lint: (text: string) => LintDiagnostic[]
   onChange: (text: string) => void
-  onFoldChange?: (lines: number) => void
   onReady?: (handle: MarkdownEditorHandle) => void
   /** Ranked link targets for what follows an open `[[`. Without it, `[[` does nothing special. */
   complete?: (query: string) => WikilinkOption[]
@@ -215,9 +206,9 @@ export function MarkdownEditor({
   const [raw, setRaw] = useState(false)
   const toggle = useRef<() => void>(() => {})
   const host = useRef<HTMLDivElement>(null)
-  const latest = useRef({ lint, onChange, onReady, onFoldChange, complete })
+  const latest = useRef({ lint, onChange, onReady, complete })
   useEffect(() => {
-    latest.current = { lint, onChange, onReady, onFoldChange, complete }
+    latest.current = { lint, onChange, onReady, complete }
   })
 
   useEffect(() => {
@@ -239,7 +230,7 @@ export function MarkdownEditor({
         extensions: [
           EditorState.lineSeparator.of(initialText.includes('\r\n') ? '\r\n' : '\n'),
           clipboardLines,
-          codeFolding({ placeholderDOM: () => document.createElement('span') }),
+          codeFolding({ placeholderDOM: () => Object.assign(document.createElement('span'), { className: 'ks-folded-details' }) }),
           mode.of(writing),
           highlightActiveLine(),
           history(),
@@ -269,8 +260,6 @@ export function MarkdownEditor({
             { delay: 150 }
           ),
           EditorView.updateListener.of((u) => {
-            const hidden = hiddenLines(u.state)
-            if (hidden !== hiddenLines(u.startState)) latest.current.onFoldChange?.(hidden)
             if (u.docChanged) latest.current.onChange(u.state.sliceDoc())
           }),
           theme,

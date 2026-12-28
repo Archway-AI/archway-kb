@@ -4,6 +4,7 @@ export interface UnderlineTab<T extends string> {
   label: string
   /** Shown after the label in tabular figures. Null shows a dash: the count is not known yet. */
   count?: number | `${number}+` | null
+  title?: string | undefined
   testId?: string
 }
 
@@ -25,7 +26,7 @@ export function UnderlineTabs<T extends string>({
     <Tabs value={value} onValueChange={(v) => onChange(v as T)}>
       <TabsList variant="page" aria-label={label}>
         {tabs.map((t) => (
-          <TabsTrigger key={t.id} value={t.id} id={idPrefix ? `${idPrefix}-${t.id}` : undefined} count={t.count === null ? '…' : t.count} data-testid={t.testId}>
+          <TabsTrigger title={t.title} aria-description={t.title} key={t.id} value={t.id} id={idPrefix ? `${idPrefix}-${t.id}` : undefined} count={t.count === null ? '…' : t.count} data-testid={t.testId}>
             {t.label}
           </TabsTrigger>
         ))}

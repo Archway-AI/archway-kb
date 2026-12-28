@@ -279,7 +279,7 @@
 .ks-localgraph small { display: block; font-size: .8125rem; font-weight: 400; color: var(--ds-muted); }
 .ks-localgraph a { margin-block: .375rem; }
 /* One incoming and one outgoing link span three equal rows, with the current document between them. */
-.ks-localgraph[data-pair="true"] { position: relative; grid-template-columns: 1fr; grid-template-rows: repeat(3, 1fr); }
+.ks-localgraph[data-pair="true"] { position: relative; grid-template-columns: 1fr; grid-template-rows: repeat(3, 1fr); row-gap: 1rem; }
 .ks-localgraph[data-pair="true"] > div { display: contents; }
 .ks-localgraph[data-pair="true"] a { margin: 0; grid-column: 1; }
 .ks-localgraph[data-pair="true"] [data-side="in"] { grid-row: 1; width: 54%; }
@@ -423,3 +423,14 @@
 
 .ks-details > h3 { font-size: .875rem; font-weight: 500; }
 .ks-doctop__actions .ks-menu__item { color: var(--ds-muted); font-size: .8125rem; font-weight: 500; }
+
+@media (min-width: 80rem) {
+  .ks-docpage article.ks-reading:has(> .ks-details) { padding-left: clamp(1rem, 8vw, 7.25rem); }
+  .ks-reading > .ks-details { align-self: stretch; margin-top: -1rem; padding-top: 1rem; border-radius: 0; }
+  .ks-details__head { align-items: flex-start; }
+  .ks-details__head :is(h2,p) { margin: 0; }
+}
+
+@media (min-width: 1024px) {
+  .ks-menu:has([data-testid=doc-agent-menu]) .ks-menu__pop { right: 50%; transform: translateX(50%); width: 16rem; }
+}

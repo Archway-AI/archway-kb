@@ -154,7 +154,6 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
   const podKinds = useMemo(() => podKindsOf(bases), [bases])
   const selfUri = uri ?? `pod://${pod || 'primary'}/${lane}/untitled.md`
   const lint = useCallback((t: string) => lintMarkdown(t, { selfUri, knownUris: index.knownUris, podKinds }), [selfUri, index, podKinds])
-  const [hiddenLines, setHiddenLines] = useState(0)
   const { diagnostics, checking } = useChecks(text, lint)
 
   const complete = useCallback((q: string) => wikilinkOptions(index.rows, q, { selfUri, podKinds }), [index, selfUri, podKinds])
@@ -271,7 +270,7 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
                 <Disclosure summary="Exact proposed address">{uri}</Disclosure>
                 <Disclosure summary="File details"><pre>{splitFrontmatter(text).frontmatter}</pre></Disclosure>
                 <Disclosure summary="Proposal ID">{result.id}</Disclosure>
-              </div> : uri && <Disclosure summary="For developers">{uri}</Disclosure>}
+              </div> : uri && <Disclosure summary="Document address">{uri}</Disclosure>}
             </div>
           </div>
           <EditorToolbar pane={pane} onPane={setPane} onFrontmatter={() => setDrawerOpen(true)} />
@@ -281,7 +280,6 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
             knownUris={index.knownUris}
             editor={
               <MarkdownEditor
-                onFoldChange={setHiddenLines}
                 key={editorKey}
                 initialText={text}
                 lint={lint}
@@ -307,7 +305,7 @@ function NewDocument({ index, bases }: { index: DocIndex; bases: readonly Base[]
             </CardHeader>
             <CardContent>
               <p>Links, details and private information are checked as you write.</p>
-              {(checking || diagnostics.length > 0) && <DiagnosticList hiddenLines={hiddenLines}
+              {(checking || diagnostics.length > 0) && <DiagnosticList
                 text={text}
                 checking={checking}
                 diagnostics={diagnostics}

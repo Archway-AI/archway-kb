@@ -72,20 +72,15 @@ export function DiagnosticList({
   checking,
   diagnostics,
   checks = false,
-  hiddenLines = 0,
   onPick,
 }: {
   text: string
   checking: boolean
   checks?: boolean
-  hiddenLines?: number
   diagnostics: readonly LintDiagnostic[]
   onPick: (d: LintDiagnostic) => void
 }) {
-  const lineAt = (offset: number) => {
-    const line = text.slice(0, offset).split('\n').length
-    return line > hiddenLines ? line - hiddenLines : line
-  }
+  const lineAt = (offset: number) => text.slice(0, offset).split('\n').length
   if (checking) return <p role="status">Checking…</p>
   if (!diagnostics.length) return <p className="ks-checks-ok"><span aria-hidden>✓</span> No problems found</p>
   return (

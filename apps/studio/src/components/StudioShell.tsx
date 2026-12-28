@@ -119,7 +119,7 @@ export function Browse({ embedded = false }: { embedded?: boolean } = {}) {
 }
 
 const SHORTCUTS: [string, string][] = [
-  ['⌘ K', 'Search Knowledge'],
+  ['⌘K', 'Search Knowledge'],
   ['/', 'Search this page or Knowledge'],
   ['g h', 'Home'],
   ['g l', 'Library'],
@@ -164,8 +164,8 @@ function ShortcutsDialog() {
           {SHORTCUTS.map(([key, action]) => (
             <div key={key}>
               <dt>{action}</dt>
-              <dd>{key.split(' ').filter(part => part !== 'then' && part !== '/').map((part, i) =>
-                part === 'to' ? ' to ' : <kbd className="ks-kbd" key={i}>{part.toUpperCase()}</kbd>
+              <dd>{(key === 'd then 1 to 5' ? ['d', '1 to 5'] : key.split(' ').filter(part => key === '/' || part !== '/')).map((part, i) =>
+                <kbd className="ks-kbd" key={i}>{part.length === 1 ? part.toUpperCase() : part}</kbd>
               )}</dd>
             </div>
           ))}
@@ -317,7 +317,7 @@ export function StudioShell({ children, embedded = false, agent = true }: { chil
         account={{
           name: 'Local workspace',
           theme: { value: theme.preference === 'system' ? 'auto' : theme.preference, onChange: (v) => theme.setPreference(v === 'auto' ? 'system' : v) },
-          items: [{ label: 'Keyboard shortcuts', onSelect: () => setUi({ shortcuts: 'account' }) }],
+          items: [{ label: 'Keyboard shortcuts', ...(shortcuts && { shortcut: '?' }), onSelect: () => setUi({ shortcuts: 'account' }) }],
         }}
         assistant={agent ? { name: 'Assistant', open: ui.agent, onOpenChange: (agent) => setUi({ agent }), content: <KnowledgeAgentPanel inline /> } : undefined}
         actions={{

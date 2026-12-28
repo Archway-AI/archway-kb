@@ -234,7 +234,7 @@ describe('embedded links (linkBase + host navigate)', () => {
     const [open] = expectSinglePrefixed(out, 1)
     expect(open?.['data-testid']).toBe('preview-open')
     expect(out.html).toContain('data-testid="library-preview-popover"')
-    expect(out.html).toContain('data-testid="preview-inbound">4<')
+    expect(out.html).toContain('data-testid="preview-inbound">4 documents<')
   })
 })
 

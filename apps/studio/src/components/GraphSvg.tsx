@@ -106,12 +106,16 @@ export function GraphSvg({ model, hrefFor, kindOf, dimmed = () => false, onExpan
               data-kind={e.kind}
               data-dim={dim.get(e.from) || dim.get(e.to) ? 'true' : undefined}
               strokeWidth={e.width ?? style?.width ?? 1}
-              strokeDasharray={e.ghost || e.crossCollection ? '4 3' : style?.dash.length ? style.dash.join(' ') : undefined}
+              strokeDasharray={e.ghost || e.crossCollection || e.kind === 'supersedes' ? '4 3' : undefined}
             />
           )
         })}
       </g>
       <g className="ks-gsvg__captions" aria-hidden="true">
+        {model.mode === 'neighbourhood' && model.svgViewBox.w > 390 && <>
+          <text x={26} y={26}>Links to this</text>
+          <text x={882} y={26}>This links to</text>
+        </>}
         {model.captions.map((c) => (
           <text key={c.key} className="ks-gsvg__caption" x={c.x} y={c.y} textAnchor={c.anchor} fontSize={CAPTION_PX} data-graph-caption="">
             {c.text}

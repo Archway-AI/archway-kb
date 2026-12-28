@@ -4,6 +4,7 @@ import { Disclosure } from '@archwayai/ui/ui'
 import { useEffect, useRef, useState } from 'react'
 import { ErrorState } from './States.tsx'
 import { Eye, X } from 'lucide-react'
+import { readableWikilinks } from '../kb/paths.ts'
 import { copyText } from '../kb/clipboard.ts'
 import { StudioLink, useAsync, useBases, useDocIndex, useKb, useLiveStatus, usePodScope } from '../kb/context.tsx'
 import { loadEditorSource, sectionTokens } from '../kb/markdown.ts'
@@ -90,6 +91,7 @@ function Panel({ inline, onClose }: { inline: boolean; onClose: () => void }) {
             : 'All collections'}</span>
         </section>
 
+        {doc && <Disclosure summary="Document address"><code data-testid="agent-uri">{doc.uri}</code></Disclosure>}
         <div className="ks-agent__actions">
           <div>
             <button type="button" className="ks-btn" disabled={!doc} onClick={copyForAgent} data-testid="agent-copy">
@@ -147,7 +149,7 @@ function Panel({ inline, onClose }: { inline: boolean; onClose: () => void }) {
                       <span>{title}<small className="block ks-muted">{headings.join(' › ') || (name !== title ? name : 'Overview')}</small></span>
                       <span className="ks-num">≈ {sectionTokens(item.text)}</span>
                     </summary>
-                      <pre>{item.text}</pre>
+                      <pre>{readableWikilinks(item.text)}</pre>
                       <Disclosure summary="For developers">
                         <span className="ks-mono ks-dim ks-agent__item-uri">{item.uri}</span>
                       </Disclosure>
@@ -169,7 +171,6 @@ function Panel({ inline, onClose }: { inline: boolean; onClose: () => void }) {
             {!doc && <StudioLink className="ks-btn" href="/pods?connect=1" onClick={onClose}>Connect an agent</StudioLink>}
           </div>}
           <Disclosure summary="For developers">
-            {doc && <p className="ks-mono ks-dim ks-agent__uri" data-testid="agent-uri">{doc.uri}</p>}
             Tools <span className="ks-mono">kb_search</span>, <span className="ks-mono">kb_read</span>, <span className="ks-mono">kb_context</span>,{' '}
             <span className="ks-mono">kb_propose_update</span>
           </Disclosure>

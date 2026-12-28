@@ -129,6 +129,8 @@ function Health({ index }: { index: DocIndex }) {
       ...baseMetric,
       reason(row: KbDocIndexRow) {
         const names = targets.get(row.uri)
+        if (row.broken_links === 1 && names?.size === 1 && !row.unnormalized_edges) return 'Unresolved link to ' + [...names][0]
+        if (!row.broken_links && row.unnormalized_edges === 1) return 'A link needs a full address'
         const reason = baseMetric.reason(row)
         return names && row.broken_links ? reason + ' · ' + [...names].join(', ') : reason
       },
@@ -152,7 +154,8 @@ function Health({ index }: { index: DocIndex }) {
   }
 
   const needle = query.trim().toLowerCase()
-  const matches = !needle && type === '*' && status === '*' ? rows : rows.filter(
+  const filtered = !!needle || type !== '*' || status !== '*'
+  const matches = !filtered ? rows : rows.filter(
     (r) =>
       (type === '*' || type === r.document.type) &&
       (status === '*' || status === r.document.lifecycle) &&
@@ -193,14 +196,16 @@ function Health({ index }: { index: DocIndex }) {
   const compact = !narrow && !pod && !hidden && view === 'table' && selection.rows !== null &&
     primary.includes(metric.id) && !(metric.id === 'broken-links' && url.view === 'table')
   const partialTable = view === 'table' && !hidden && matches.length > limit
+  const pending = selection.rows === null && graph.status === 'loading'
+  const showTotal = !guarded && !pending
   const information = (
     <div className="ks-health__bar" data-view={view}>
-      <p className="ks-health__meta">
+      {showTotal && <p className="ks-health__meta">
         <strong title={selection.metric.description}>{selection.metric.label}{!pod && view === 'list' && selection.rows !== null && ` · ${matches.length} document${matches.length === 1 ? '' : 's'}`}</strong>{' '}
         {(pod || view !== 'list') && <span className="ks-dim">
-          {selection.rows === null ? graph.status === 'loading' ? '···' : 'Unavailable' : `${rows.length.toLocaleString()} of ${scoped.length.toLocaleString()} documents`}
+          {selection.rows === null ? 'Unavailable' : `${rows.length.toLocaleString()} of ${scoped.length.toLocaleString()} documents${filtered ? ' before filters' : ''}`}
         </span>}
-      </p>
+      </p>}
       {partialTable && <span className="ks-health__sort">Sorts the loaded rows</span>}
     </div>
   )
@@ -225,14 +230,14 @@ function Health({ index }: { index: DocIndex }) {
     { id: 'reason', label: 'What is wrong', phone: 'secondary', cell: (r) => selection.metric.reason(r) },
     { id: 'pod', label: 'Collection', cell: (r) => labels.get(podOf(r.uri)) ?? podOf(r.uri) },
     ...(extended ? [
-    { id: 'status', label: 'Status', phone: 'state', cell: (r) => <LifecycleChip lifecycle={r.document.lifecycle} /> },
+    { id: 'status', label: 'Status', phone: 'state', cell: (r) => narrow && metric.id === 'broken-links' && r.document.lifecycle === 'active' ? null : <LifecycleChip lifecycle={r.document.lifecycle} /> },
     { id: 'type', label: 'Type', cell: (r) => r.document.type },
     { id: 'size', label: 'Size', cell: (r) => `${Math.round(r.size_bytes / 102.4) / 10} KiB`, sort: (a, b) => a.size_bytes - b.size_bytes },
     ] satisfies DataTableColumn<KbDocIndexRow>[] : []),
     { id: 'date', label: 'Changed', cell: (r) => shortDate(r.updated_at), sort: (a, b) => a.updated_at.localeCompare(b.updated_at) },
   ]
   return (
-    <div className="ks-page ks-health">
+    <div className="ks-page ks-health" data-queue={metric.id}>
       <h1 className="ks-page__title">Health</h1>
       <div className="ks-health__toolbar" data-compact={compact}
         data-testid="queue-meta"
@@ -295,11 +300,11 @@ function Health({ index }: { index: DocIndex }) {
           {!compact && controls}
         </ListControls>
         {!compact && help}
-        {(!compact || partialTable) && information}
+        {(partialTable || (!compact && showTotal)) && information}
       </div>
 
       {graph.status === 'error' && <ErrorState title="Could not load link analysis" detail={metric.id === 'broken-links' ? 'You can still work through the broken links below.' : undefined} error={graph.error} onRetry={graph.reload} />}
-      {selection.rows === null && graph.status === 'loading' && <Loading onRetry={graph.reload} label="Loading the link graph…" />}
+      {pending && <Loading rows={3} onRetry={graph.reload} label="Loading the link graph…" />}
 
       {guarded ? (
         <div className="ks-notice ks-health__guard" data-tone="warning" role="status" data-testid="source-level-guard">
@@ -323,7 +328,7 @@ function Health({ index }: { index: DocIndex }) {
       {selection.rows !== null && !hidden ? (
         <>
           {narrow && !rows.length && metric.id === 'broken-links' ? (
-            <p className="ks-muted" role="status">No broken links.</p>
+            <p className="ks-card" role="status">No broken links.</p>
           ) : (matches.length > 0 || !rows.length) && (view === 'table' ? (
             <div className="ks-health__table" data-compact={compact}>
               <DataTable
@@ -440,6 +445,7 @@ function LinksBreakdown({
         ) : null}
       </h3>
     <div className="ks-table-wrap ks-health__totals">
+    <p className="ks-link-counts ks-muted">{cells.map(([label, n]) => label + ' ' + n.toLocaleString()).join(' · ')}</p>
     <table aria-labelledby="links-breakdown-title" className="ks-health__breakdown" data-testid="links-breakdown" data-operator={b.operator ? 'true' : 'false'} data-capped={capped ? 'true' : 'false'}>
       <thead>
         <tr>
@@ -542,9 +548,9 @@ function HealthTimeline({
       {groups.map((g) => (
         <section key={g.month} className="ks-timeline__month">
           <h3 className="ks-timeline__head">
-            {monthLabel(g.month)}{' '}
+            {monthLabel(g.month)}
             <span className="ks-dim" data-metric>
-              {'· ' + g.rows.length.toLocaleString()} document{g.rows.length !== 1 && 's'}
+              {' · ' + g.rows.length.toLocaleString()} document{g.rows.length !== 1 && 's'}
             </span>
           </h3>
           <ol className="ks-timeline__rows">

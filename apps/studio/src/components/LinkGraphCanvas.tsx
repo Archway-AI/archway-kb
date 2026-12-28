@@ -149,7 +149,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
             const d = Math.hypot(x2 - x1, y2 - y1) || 1
             const ux = (x2 - x1) / d
             const uy = (y2 - y1) / d
-            const tip = (screenRadius(b) + 1.5) / s
+            const tip = (p.focusedUri ? Math.min(88 / Math.abs(ux), 25 / Math.abs(uy), d * s / 2) : screenRadius(b) + 1.5) / s
             const ex = x2 - ux * tip
             const ey = y2 - uy * tip
             ctx.moveTo(x1, y1)
@@ -227,7 +227,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       // Selected, then hovered, then hubs, then degree: a label is drawn only where it clears the
       // ones already placed, so labels never overlap at any zoom.
       const hubIdx = new Set([...p.hubs].map((u) => L.index.get(u)).filter((i): i is number => i !== undefined))
-      const fontFor = (px: number) => `${px >= 13 ? 600 : 500} ${px}px ${font}`
+      const fontFor = (px: number) => `400 ${px}px ${font}`
       const candidates: LabelCandidate[] = []
       const groups = p.focusedUri ? [] : collectionGroups(nodes, p.label, p.collection)
       groups.forEach(({ name, indices }, j) => {
@@ -243,7 +243,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
           key: i,
           x: (L.x[i] as number) * s + tx,
           y: (L.y[i] as number) * s + ty - (p.focusedUri ? 2 : screenRadius(i) + 6),
-          subtitle: n.lane === 'law' ? 'Rule' : 'Evidence',
+          subtitle: [n.pod && p.label(n.pod), n.lane === 'law' ? 'Rule' : 'Evidence'].filter(Boolean).join(' · '),
           text: n.title.length > 42 ? `${n.title.slice(0, 41)}…` : n.title,
           px,
           priority: (i === selected ? 4e9 : i === hoverRef.current ? 3e9 : hubIdx.has(i) ? 2e9 : 0) + degree(n),
@@ -258,7 +258,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
           return ctx.measureText(text).width
         },
       })
-      ctx.textAlign = 'center'
+      ctx.textAlign = 'left'
       ctx.textBaseline = 'alphabetic'
       for (const l of placed) {
         ctx.font = fontFor(l.px)
@@ -272,10 +272,11 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
         ctx.lineWidth = 1
         ctx.stroke()
         ctx.fillStyle = fg
-        ctx.fillText(l.text, l.x, l.y)
+        ctx.fillText(l.text, l.box.x + (l.subtitle ? 12 : 5), l.y)
         if (l.subtitle) {
           ctx.font = fontFor(11)
-          ctx.fillText(l.subtitle, l.x, l.y + 14)
+          ctx.fillStyle = token('--ds-muted', fg)
+          ctx.fillText(l.subtitle, l.box.x + 12, l.y + 14)
         }
       }
       focusedLabels = p.focusedUri ? placed : []

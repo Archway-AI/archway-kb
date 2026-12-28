@@ -215,7 +215,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: .625rem;
 }
 
 .ks-graph__neighbors li {
@@ -660,7 +660,7 @@
 .ks-page .ks-twin__scroll[data-kind=path] td a[title] { overflow-wrap: normal; }
 .ks-gsvg__captions text { paint-order: stroke; stroke: var(--ds-background); stroke-width: 6px; }
 .ks-gsvg__node[data-kind='ghost'] rect { stroke-dasharray: 4 3; }
-.ks-graph__legend-pill[open] > .ks-graph__legend { width: min(24rem, 86vw); }
+.ks-graph__legend-pill[open] > .ks-graph__legend { width: min(20rem, 86vw); }
 .ks-graph__legend table { width: 100%; margin-block: .75rem; }
 .ks-graph__legend th { text-align: left; font-weight: 500; white-space: nowrap; }
 .ks-graph__legend td { text-align: right; }
@@ -673,7 +673,7 @@
 .ks-graph[data-tab='lineage'] .ks-graph__warnings { order: 2; }
 .ks-graph__toggles:is([aria-label='Edge kinds'], [aria-label='Lane']) button { border-color: transparent; border-radius: var(--ds-radius-md); }
 .ks-graph__toggles:is([aria-label='Edge kinds'], [aria-label='Lane']) button[aria-pressed='false'] { background: transparent; }
-.ks-twin__empty { padding-block: 2rem; }
+.ks-twin__empty { padding-block: 0; }
 .ks-twin__scroll > details { margin-top: .75rem; }
 .ks-graph__filters .ks-picker::after { margin-left: auto; flex-shrink: 0; }
 @media (min-width: 1024px) {
@@ -724,7 +724,7 @@
 .ks-inspector-heading :is(h2, p) { margin: 0; }
 .ks-inspector-heading h2 { font-size: 1rem; font-weight: 600; }
 .ks-inspector-heading ~ details > summary { font-weight: 500; }
-.ks-picker__option { position: relative; padding-right: 2.25rem; }
+.ks-picker__option { position: relative; padding-block: .75rem; padding-right: 2.25rem; }
 .ks-picker__option[aria-selected=true]::after {
   content: '↵'; position: absolute; right: .5rem; top: 50%; transform: translateY(-50%);
   padding: .125rem .25rem; border: 1px solid var(--ds-line); border-radius: .25rem; color: var(--ds-muted);
@@ -736,4 +736,32 @@
 }
 @media (max-width: 640px) {
   .ks-graph__svg-wrap[data-source] .ks-gsvg { min-width: 0; }
+}
+
+.ks-map-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .375rem; margin-bottom: .75rem; }
+.ks-map-groups button { text-align: left; font-size: .875rem; padding: .5rem; border: 1px solid var(--ds-line); border-radius: .5rem; overflow-wrap: anywhere; cursor: pointer; }
+.ks-map-groups button[aria-pressed=true] { border-color: currentColor; background: var(--ds-subtle); }
+.ks-map-groups span { display: block; font-size: .8125rem; }
+.ks-graph__svg-wrap:has([data-mode=overview]) { max-height: none; }
+
+.ks-picker__list { border: 1px solid var(--ds-line); border-radius: .5rem; }
+.ks-picker__option + .ks-picker__option { border-top: 1px solid var(--ds-line); }
+[data-testid=impact-depth] [role=tablist] { background: none; gap: .375rem; }
+[data-testid=impact-depth] [role=tab][aria-selected=true] { background: var(--ds-subtle); box-shadow: none; }
+.ks-graph__toggles[aria-label="Edge kinds"] .ks-graph__toggle { border: 0; box-shadow: none; }
+.ks-graph__toggles[aria-label="Edge kinds"] [aria-pressed=true] { background: var(--ds-subtle); }
+.ks-graph__neighbor::before { content: '› '; }
+.aui-side-panel__body:has(.ks-graph__neighbors) .ks-preview__props { padding-left: 1rem; }
+.ks-graph:has(> .ks-state--error + .ks-twin__table) { row-gap: .5rem; }
+.ks-graph .ks-twin__table td[colspan] { color: var(--ds-muted); font-size: .8125rem; }
+.ks-graph__svg-wrap .ks-gsvg:not([data-mode=overview]) { min-width: 0; }
+.ks-graph__svg-wrap:has(.ks-gsvg:not([data-mode=overview])) { max-height: none; }
+
+.ks-graph__legend :is(td, th) { padding-block: .375rem; vertical-align: top; }
+.ks-graph__legend td { padding-left: .75rem; }
+@media (max-width: 640px) {
+  .ks-twin__scroll:has(.ks-twin__matrix) {
+    background: linear-gradient(to left, var(--ds-card) 60%, transparent) right / 2rem 100% local no-repeat,
+      linear-gradient(to left, var(--ds-line), transparent) right / 1rem 100% scroll no-repeat;
+  }
 }

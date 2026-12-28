@@ -40,6 +40,14 @@ export function Day0Cta() {
   )
 }
 
+function recentDate(at: number | string, now: number) {
+  const date = new Date(at)
+  const today = new Date(now)
+  if (date.toDateString() === today.toDateString()) return 'Today, ' + date.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit' })
+  today.setDate(today.getDate() - 1)
+  return date.toDateString() === today.toDateString() ? 'Yesterday' : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+}
+
 export function HomeScreen() {
   const index = useDocIndex()
   const bases = useBases()
@@ -98,13 +106,14 @@ export function HomeScreen() {
           <div className="ks-podgrid">
             {bases.data.bases.map((b) => {
               const rows = data?.rows.filter((r) => podOf(r.uri) === b.slug)
+              const count = rows?.length ?? b.document_count
               const pending = '—'
               return (
                 <StudioLink key={b.id} href={`/library?pod=${encodeURIComponent(b.slug)}`} className="ks-podcell" data-testid="pod-card" data-kind={b.kind}>
                   <strong className="ks-podcell__title">{podLabel(b)}</strong>
                   <span className="ks-podcell__desc">{b.description || b.kind}</span>
                   {index.status === 'loading' ? <span className="ks-podcell__counts">Documents loading…</span> : <span className="ks-podcell__counts">
-                    <strong>{(rows?.length ?? b.document_count).toLocaleString()} documents</strong>
+                    <strong>{count.toLocaleString()} {count === 1 ? 'document' : 'documents'}</strong>
                     {' · '}Rules {rows?.filter((r) => r.document.lane === 'law').length.toLocaleString() ?? pending}
                     {' · '}Evidence {rows?.filter((r) => r.document.lane === 'evidence').length.toLocaleString() ?? pending}
                   </span>}
@@ -240,7 +249,7 @@ function Recent({ data, now }: { data: DocIndex | null; now: number }) {
               <>{labels.get(podOf(e.row.uri)) ?? podOf(e.row.uri)}{grouped && <span className="ks-recent-kind"> · {e.row.document.lane === 'law' ? 'Rule' : 'Evidence'}</span>}</>
             ) : null },
             { id: 'kind', label: 'Kind', cell: (e) => e.kind === 'burst' ? null : e.row.document.lane === 'law' ? 'Rule' : 'Evidence' },
-            { id: 'changed', label: 'Changed', phone: 'value', cell: (e) => relativeTime(e.kind === 'single' ? e.row.updated_at : e.at, now) },
+            { id: 'changed', label: 'Changed', phone: 'value', cell: (e) => (grouped ? recentDate : relativeTime)(e.kind === 'single' ? e.row.updated_at : e.at, now) },
           ]}
         />
         </>

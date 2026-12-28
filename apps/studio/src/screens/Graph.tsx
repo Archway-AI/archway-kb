@@ -23,6 +23,7 @@ import {
   lineageView,
   neighbourhoodView,
   overviewView,
+  phoneGraph,
   parseSet,
   pathView,
   type GNode,
@@ -315,7 +316,7 @@ function QuestionStage(props: {
     const a = props.from ? byUri.get(props.from) : undefined
     const b = props.to ? byUri.get(props.to) : undefined
     if (!a || !b) return <p className="ks-card ks-dim ks-graph__prompt">Choose two documents to see up to three paths.</p>
-    model = pathView({ from: a, to: b, byUri, edges: data.edges })
+    model = pathView({ from: a, to: b, byUri, edges: data.edges, narrow })
   } else if (tab === 'overview') model = overviewView({ nodes: data.nodes, edges: data.edges, group: props.group, labelOf: label, source, narrow })
   if (!model) return <p className="ks-card ks-dim">This document is outside your view.</p>
   return (
@@ -383,7 +384,7 @@ function summary(list: GraphViewModel['listModel'], asList: boolean) {
 }
 
 function ModelStage({
-  model,
+  model: desktop,
   view,
   hrefFor,
   dimmed,
@@ -400,6 +401,7 @@ function ModelStage({
   groupHref,
   onSource,
 }: Parameters<typeof QuestionStage>[0] & { model: GraphViewModel; onSource?: (source: string) => void; onExpand?: (sector: string) => void; groupHref?: (key: string) => string }) {
+  const model = useMediaQuery(MOBILE_QUERY) ? phoneGraph(desktop) : desktop
   const source = model.listModel.kind === 'overview' ? model.listModel.source : undefined
   const inspected = inspect && focusNode ? byUri.get(focusNode.uri) : undefined
   const overflowTotal = model.overflow.reduce((s, o) => s + o.count, 0)
@@ -423,14 +425,13 @@ function ModelStage({
       <div className="ks-graph__stage" data-inspector={inspected ? 'open' : 'closed'}>
         <div className="ks-graph__viewport" data-testid="graph-viewport" data-view={view} data-set-size={inSet?.size ?? ''}>
           {view === 'graph' && model.listModel.kind === 'overview' && model.listModel.source && (
-            <Select value={model.listModel.source} onValueChange={onSource}>
-              <SelectTrigger aria-label="Links from" className="mb-4 max-w-full">
-                <span className="ks-dim">Links from</span> <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {model.listModel.groups.map(g => <SelectItem key={g.key} value={g.key}>{g.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <div className="ks-map-groups" role="group" aria-label="Links from">
+              {model.listModel.groups.map(g => (
+                <button key={g.key} type="button" aria-pressed={source === g.key} onClick={() => onSource?.(g.key)}>
+                  {g.label} <span className="ks-muted">{g.count.toLocaleString()} documents</span>
+                </button>
+              ))}
+            </div>
           )}
           {model.empty && model.mode !== 'impact' && model.mode !== 'path' ? <p className="ks-dim ks-graph__empty">{model.empty}</p> : null}
           {view === 'list' || (model.empty && (model.mode === 'impact' || model.mode === 'path')) ? (

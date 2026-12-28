@@ -1,5 +1,5 @@
 export const formatWhen = (iso: string, short = false) =>
-  new Date(iso).toLocaleString('en-GB', { ...(short ? { timeZone: 'UTC' } : {}), day: 'numeric', month: 'short', ...(short && new Date(iso).getUTCFullYear() === new Date().getUTCFullYear() ? {} : { year: 'numeric' }), hour: '2-digit', minute: '2-digit' })
+  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', ...(short && new Date(iso).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), hour: '2-digit', minute: '2-digit' })
 
 export function InboxTime({ iso }: { iso: string }) {
   const date = new Date(iso)

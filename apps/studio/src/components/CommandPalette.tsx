@@ -22,7 +22,7 @@ import {
   useStudioLocation,
   useStudioNavigate,
 } from '../kb/context.tsx'
-import { podOf, readableWikilinks, uriFromSegments, uriSegments } from '../kb/paths.ts'
+import { podOf, uriFromSegments, uriSegments } from '../kb/paths.ts'
 import { podLabels } from '../kb/pods.ts'
 import { parseQuery, rankDocs } from '../kb/search-rank.ts'
 import { nextThemePreference, THEME_LABEL } from '../kb/theme.ts'
@@ -92,7 +92,7 @@ export function useKnowledgeSearch() {
     const items: FrameSearchResult[] = []
     const needle = text.toLowerCase()
     const add = (group: string, label: string, path: string, detail = '') => {
-      if ((label + ' ' + detail).toLowerCase().includes(needle)) items.push({ group, label, detail, id: group + path, onSelect: go(path) })
+      if ((label + ' ' + detail).toLowerCase().includes(needle)) items.push({ group, label, detail, ...(group === 'Proposals' && { icon: <FileText size={15} /> }), id: group + path, onSelect: go(path) })
     }
     const matches = index.status === 'ready' ? rankDocs(index.data.rows, parsed, { podScope: scope }) : []
     const subject = docRow ?? matches[0]?.row
@@ -127,8 +127,9 @@ export function useKnowledgeSearch() {
         items.push({
           id: 'section:' + h.chunk_id,
           group: 'Sections',
-          label: h.breadcrumb || h.title,
-          detail: readableWikilinks(h.snippet).replace(/\s+/g, ' ').trim(),
+          icon: <FileText size={15} />,
+          label: h.breadcrumb?.split(' > ').at(-1) || h.title,
+          detail: 'In ' + (doc?.title || h.title),
           hint: stateName(doc?.lifecycle),
           onSelect: go('/doc/' + uriSegments(h.uri).join('/') + '#' + h.anchor),
         })
@@ -199,9 +200,9 @@ export function useKnowledgeSearch() {
     ]
     for (const a of actionList) {
       if (a && (!needle || ['act:debug','act:graph','act:copy','act:new'].includes(a.id) || a.label.toLowerCase().includes(needle)))
-        items.push({ id: a.id, label: a.label, group: 'Do', onSelect: a.run })
+        items.push({ id: a.id, label: a.label, group: 'Do', icon: <FileText size={15} />, onSelect: a.run })
     }
-    items.push({ id: 'filters', group: 'Do', label: 'Filter by collection and type', detail: [collection !== '*' && labels.get(collection), type !== '*' && type].filter(Boolean).join(' · '), onSelect: () => setFilters(raw) })
+    items.push({ id: 'filters', group: 'Do', icon: <FileText size={15} />, label: 'Filter by collection and type', detail: [collection !== '*' && labels.get(collection), type !== '*' && type].filter(Boolean).join(' · '), onSelect: () => setFilters(raw) })
     return raw.trim() ? items : items.filter(item => item.group === 'Do' || item.id === 'scope')
   }
   const open = () => document.querySelector<HTMLButtonElement>('button[aria-label="Search Knowledge"]')?.click()

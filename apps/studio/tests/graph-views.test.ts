@@ -12,6 +12,8 @@ import {
   lineageChain,
   lineageView,
   neighbourhoodView,
+  phoneGraph,
+  nodeBox,
   overviewView,
   parseSet,
   pathView,
@@ -234,6 +236,19 @@ describe('lineage', () => {
 })
 
 describe('path', () => {
+  it('shares endpoints across routes and names the parent of an indirect dependency', () => {
+    const from = { uri: 'a', title: 'Start' }
+    const to = { uri: 'd', title: 'End' }
+    const byUri = new Map([from, to, { uri: 'b', title: 'North' }, { uri: 'c', title: 'South' }].map(n => [n.uri, n]))
+    const edges: GEdge[] = ['ab', 'bd', 'ac', 'cd'].map(pair => ({ src_uri: pair[0]!, dst_uri: pair[1]!, kind: 'cites' }))
+    const graph = pathView({ from, to, byUri, edges })
+    expect(graph.nodes.map(n => n.uri).sort()).toEqual(['a', 'b', 'c', 'd'])
+    expect(graph.edges).toHaveLength(4)
+    expectClean(graph)
+    const dependencies = impactView({ focus: to, byUri, edges, depth: 2 })
+    expect(dependencies.nodes.find(n => n.uri === 'a')?.subtitle).toMatch(/^Through (North|South)$/)
+  })
+
   it('returns at most three routes of at most five links, deterministically', () => {
     const from = big.nodes[100] as KbVaultGraphNode
     const to = big.nodes[900] as KbVaultGraphNode
@@ -290,6 +305,11 @@ describe('overview', () => {
     const view = overviewView({ nodes, edges, group: 'collection-type' })
     expectClean(view)
     expect(new Set(view.nodes.map(n => n.x)).size).toBe(3)
+    const phone = overviewView({ nodes, edges, group: 'collection-type', narrow: true })
+    expect(phone.svgViewBox.w).toBeLessThanOrEqual(390)
+    if (phone.listModel.kind !== 'overview') throw new Error('wrong list')
+    expect(phone.listModel.groups).toHaveLength(nodes.length)
+    expect(phone.listModel.matrix.flat().reduce((a, b) => a + b)).toBe(edges.length)
     expect(view.edges.some(edge => edge.d.includes('V'))).toBe(true)
     expect(view.edges.filter(edge => edge.crossCollection)).toHaveLength(1)
   })
@@ -402,4 +422,18 @@ describe('highlight sets', () => {
     expect(parseSet('nope')).toBeNull()
     expect(parseSet(null)).toBeNull()
   })
+})
+
+it('keeps all neighbours, labels and links inside the phone map', () => {
+  const desktop = neighbourhoodView({ focus: fxByUri.get(V2) as GNode, byUri: fxByUri, edges: fx.edges })
+  const phone = phoneGraph(desktop)
+  expect(phone.nodes.map(n => n.key)).toEqual(desktop.nodes.map(n => n.key))
+  expect(phone.edges.map(e => e.sentence)).toEqual(desktop.edges.map(e => e.sentence))
+  expect(phone.svgViewBox.w).toBeLessThanOrEqual(390)
+  for (const n of phone.nodes) {
+    const box = nodeBox(n, phone.mode)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(phone.svgViewBox.w)
+    expect(box.y + box.height).toBeLessThanOrEqual(phone.svgViewBox.h)
+  }
 })

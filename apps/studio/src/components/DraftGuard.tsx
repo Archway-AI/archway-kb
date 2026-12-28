@@ -104,7 +104,7 @@ export function DraftGuard({
           <DialogFooter>
             <Button onClick={stay}>{collection ? 'Stay' : 'Keep editing'}</Button>
             <Button
-              variant="danger"
+              variant={collection ? 'primary' : 'danger'}
               onClick={() => {
                 setPending(null)
                 pending?.leave()

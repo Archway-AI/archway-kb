@@ -5,7 +5,7 @@ import { useStudioNavigation } from '../kb/navigation.tsx'
 import { Popover, PopoverContent, PopoverTrigger } from '@archwayai/ui/ui'
 import { Browse } from '../components/StudioShell.tsx'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import { PageActions } from '@archwayai/ui/frame'
 import { shortDate } from './Library.tsx'
@@ -18,7 +18,7 @@ import { copyText } from '../kb/clipboard.ts'
 import { StudioLink, useAsync, useBases, useDocIndex, useKb, type DocIndex } from '../kb/context.tsx'
 import type { KbDocIndexRow } from '../kb/gaps.ts'
 import { loadEditorSource } from '../kb/markdown.ts'
-import { readablePath, uriFromSegments, uriSegments } from '../kb/paths.ts'
+import { WIKILINK_RE, readablePath, uriFromSegments, uriSegments } from '../kb/paths.ts'
 import { podLabel } from '../kb/pods.ts'
 import { DAY_MS } from '../kb/time.ts'
 import { asOfIso, notValidText } from '../kb/time-travel.ts'
@@ -29,6 +29,8 @@ const docPath = (uri: string) => `/doc/${uriSegments(uri).join('/')}`
 
 export function DocScreen({ segments }: { segments: string[] }) {
   const index = useDocIndex()
+  const collections = useBases()
+  const collection = collections.data?.bases.find(b => b.slug === segments[0])
   if (index.status === 'loading') return <Loading onRetry={index.reload} label="Loading the document index…" />
   if (index.status === 'error') return <ErrorState error={index.error} onRetry={index.reload} />
   const uri = uriFromSegments(segments)
@@ -38,7 +40,7 @@ export function DocScreen({ segments }: { segments: string[] }) {
       <div className="ks-page">
         <PageActions title={segments.at(-1)?.replace(/\.md$/, '').replaceAll('-', ' ') || 'Document'} back={{ label: 'Library', href: '/library' }} />
         <EmptyState role="alert" icon={<Search />} title="No document at this address"
-          description={uri ? segments[0] + ' / ' + readablePath(uri).replaceAll('-', ' ') : segments.join(' / ')}
+          description={uri ? (collection ? podLabel(collection) : segments[0]) + ' / ' + readablePath(uri).replaceAll('-', ' ') : segments.join(' / ')}
           primaryLabel="Back to Library" primaryHref="/library" LinkComponent={StudioLink}>
           <Disclosure summary="For developers">{uri ?? segments.join('/')}</Disclosure>
         </EmptyState>
@@ -200,7 +202,7 @@ function AsOfPicker({ value, onChange, open, setOpen }: {
   return (
     <Popover open={open} onOpenChange={next => { setOpen(next); setDate(value.slice(0, 10)) }}>
       <PopoverTrigger className="ks-btn" data-testid="doc-as-of-open">{value ? 'As of ' + calendarDate(value, false) : 'View as of'} <ChevronDown size={14} aria-hidden /></PopoverTrigger>
-      <PopoverContent collisionPadding={16} align="end" className="ks-date-panel" aria-label="View as of">
+      <PopoverContent collisionPadding={16} align="start" className="ks-date-panel" aria-label="View as of">
         <form className="ks-filter-fields" onSubmit={e => { e.preventDefault(); onChange(date || null); setOpen(false) }}>
           <label>View as of<DateField clock value={date} onChange={e => setDate(e.target.value)} data-testid="doc-as-of" /></label>
           <div className="ks-date-actions">
@@ -233,7 +235,7 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
   const asOf = asOfIso(url.as_of)
   // The index version changes on every live re-index, so an accepted proposal shows up here.
   const read = useAsync(() => client.readDocument(id, asOf ? { as_of: asOf } : {}), `read:${id}:${indexVersion}:${asOf ?? ''}`, { keep: true })
-  const graph = useAsync(() => client.documentGraph(id, 1), `graph:${id}:${indexVersion}`, { keep: true })
+  const links = useAsync(() => client.documentGraph(id, 1), `graph:${id}:${indexVersion}`, { keep: true })
   const wide = useIsWide('(min-width: 1024px)')
   const [dateOpen, setDateOpen] = useState(false)
   const [railOpen, setRailOpen] = useState<boolean | 'preview' | null>(null)
@@ -248,6 +250,23 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
   }, [row.uri, row.document.title, setAgentDoc])
 
   const base = bases.status === 'ready' ? bases.data.bases.find((b) => b.slug === pod) : undefined
+  const successorId = read.data?.document.superseded_by ?? row.document.superseded_by
+  const outside = successorId && !index.byId.has(successorId)
+  const successorUri = links.data?.nodes.find(n => n.id === successorId)?.uri
+  const visible = useCallback((uri: string) =>
+    !outside || (successorUri ? uri !== successorUri : index.knownUris.has(uri)),
+  [outside, successorUri, index.knownUris])
+  const graph = useMemo(() => {
+    if (links.status !== 'ready' || !outside) return links
+    return {
+      ...links,
+      data: {
+        ...links.data,
+        nodes: links.data.nodes.filter(n => visible(n.uri)),
+        edges: links.data.edges.filter(e => visible(e.src_uri) && visible(e.dst_uri)),
+      },
+    }
+  }, [links, outside, visible])
   const podTitle = base ? podLabel(base) : pod
   const edges = useMemo(() => (graph.status === 'ready' ? edgeLists(graph.data, row.uri) : null), [graph, row.uri])
   const connected = useMemo(() => (edges ? new Set([...edges.inbound, ...edges.outbound].map((e) => e.uri)) : undefined), [edges])
@@ -287,14 +306,14 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
     <AgentMenu onPack={() => setUi({ agent: true })} onSearch={() => setQuestion(doc.title)} debugHref={debugHref}>
       {close => <>
         {!wide && <><button type="button" className="ks-menu__item" role="menuitem" data-testid="browse-button"
-          onClick={() => { close(); setUi({ tree: true }) }}>Folders</button>{!url.as_of && <button type="button" className="ks-menu__item" data-testid="doc-as-of-open"
+          onClick={() => { close(); setUi({ tree: true }) }}>Folders</button>{!url.as_of && <button type="button" role="menuitem" className="ks-menu__item" data-testid="doc-as-of-open"
           onClick={() => { close(); setDateOpen(true) }}>View as of</button>}</>}
         {!wide && read.status === 'ready' && graph.status === 'ready' && (
           <button type="button" role="menuitem" className="ks-menu__item" onClick={() => { close(); setRailOpen('preview') }}>
             Preview connections
           </button>
         )}
-        <button type="button" className="ks-menu__item" onClick={copyUri} data-testid="copy-uri">Copy agent address</button>
+        <button type="button" role="menuitem" className="ks-menu__item" onClick={copyUri} data-testid="copy-uri">Copy agent address</button>
       </>}
     </AgentMenu>
   )
@@ -356,6 +375,13 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
   const collection = '/library?pod=' + encodeURIComponent(slug ?? '')
   const kind = collection + '&lane=' + lane
   const fresh = freshness(row.updated_at, doc.valid_until, now)
+  const sections = outside && read.status === 'ready'
+    ? read.data.sections.map(section => ({
+        ...section,
+        body: section.body.replace(WIKILINK_RE, (link, target: string) =>
+          visible(target.trim()) ? link : 'Document outside your view'),
+      }))
+    : read.data?.sections
   const validityEnded = doc.valid_until !== null && Date.parse(doc.valid_until) < now && doc.lifecycle !== 'superseded'
   const rail = (
     <div className="ks-docrail" data-testid="doc-rail">
@@ -481,7 +507,7 @@ function DocView({ row, index, indexVersion }: { row: KbDocIndexRow; index: DocI
         {wide ? showDetails && details : railOpen && <SidePanel title="Details" recordKey={row.uri} onClose={() => setRailOpen(false)}>{details}</SidePanel>}
 
         <div className="ks-reading__body">
-          <DocBody sections={read.data.sections} title={doc.title} tldr={doc.tldr} knownUris={index.knownUris} connected={connected} />
+          <DocBody sections={sections ?? read.data.sections} title={doc.title} tldr={doc.tldr} knownUris={index.knownUris} connected={connected} />
         </div>
       </article>
     </div>

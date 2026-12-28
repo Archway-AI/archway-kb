@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
 import { StudioLink } from '../kb/navigation.tsx'
 import type { KbDocIndexRow } from '../kb/gaps.ts'
 import { uriSegments } from '../kb/paths.ts'
@@ -113,7 +113,7 @@ export function LibraryTree({ rows, activeUri, podScope, podLabel, onNavigate }:
               onClick={onNavigate}
               data-testid="tree-doc"
             >
-              {n.label} · {n.lifecycle==='superseded'?'Replaced':n.lifecycle}
+              {n.label} · {n.lifecycle==='superseded'?'Replaced':n.lifecycle?.replace(/^./, c => c.toUpperCase())}
             </StudioLink>
           </li>
         ) : (
@@ -135,7 +135,7 @@ export function LibraryTree({ rows, activeUri, podScope, podLabel, onNavigate }:
       <label className="ks-visually-hidden" htmlFor="ks-tree-filter">
         Search folders and documents
       </label>
-      <input id="ks-tree-filter" className="ks-input ks-tree__filter" type="search" placeholder="Search folders and documents" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      <div className="ks-tree-search"><Search size={15} aria-hidden /><input id="ks-tree-filter" className="ks-input ks-tree__filter" type="search" placeholder="Search folders and documents" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
       {needle && shown.length > MAX_FILTER_HITS && <p role="status">Showing the first {MAX_FILTER_HITS} matching documents.</p>}
       {tree.length === 0 ? <p className="ks-dim ks-tree__empty">{needle ? 'No match' : 'No documents'}</p> : render(tree, 0)}
     </div>

@@ -2,6 +2,7 @@
 
 import { Disclosure, EmptyState } from '@archwayai/ui/ui'
 import { LifecycleChip } from './Chips.tsx'
+import { Badge } from '@archwayai/ui/ui'
 import { Route } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { EDGE_STYLE } from '../kb/graph.ts'
@@ -92,7 +93,7 @@ export function ListTwin({ model, dim, groupHref, describe }: { model: ListModel
           <tbody>{model.rows.map(r => (
             <tr key={r.ref.uri} aria-current={r.focus ? 'true' : undefined}>
               <th scope="row"><DocRef r={r.ref} dim={dim} /></th>
-              <td><LifecycleChip lifecycle={r.lifecycle} /></td>
+              <td>{r.lifecycle === 'superseded' ? <Badge tone="idle" data-lifecycle={r.lifecycle}>Replaced</Badge> : <LifecycleChip lifecycle={r.lifecycle} />}</td>
               {[r.validFrom, r.validUntil].map((date, i) => (
                 <td key={i}>{date ? new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—'}</td>
               ))}
@@ -156,7 +157,7 @@ export function ListTwin({ model, dim, groupHref, describe }: { model: ListModel
                 </tr>
               ))}
             </tbody>
-            <tfoot><tr><td colSpan={model.groups.length + 2}>Select a {model.group === 'pods' ? 'collection' : model.group === 'types' ? 'type' : 'collection and type'} to open it in Library</td></tr></tfoot>
+            <tfoot><tr><td colSpan={model.groups.length + 2}>Select a {model.group === 'pods' ? 'collection' : model.group === 'types' ? 'type' : 'collection and type'} to open it in Library.</td></tr></tfoot>
           </table>
         </div>
       )

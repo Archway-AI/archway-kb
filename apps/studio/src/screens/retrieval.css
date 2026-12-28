@@ -497,3 +497,19 @@
 
 .ks-asof > .ks-debug__filter { display: flex; flex-direction: column; align-items: flex-start; gap: .375rem; }
 .ks-pack__sections > p.ks-muted { padding: .75rem 1rem; font-size: .8125rem; }
+
+.ks-section-button small { display: block; }
+@media (min-width: 48rem) { .ks-pack__sections tbody tr { height: 3.5rem; } }
+.ks-pack__sections .ks-card summary { font-weight: 500; }
+.ks-pack__room { display: flex; justify-content: space-between; font-size: .8125rem; font-weight: 500; color: var(--ds-foreground); }
+.ks-pack__room span { font-weight: 400; color: var(--ds-dim); }
+
+.ks-debug [data-testid=debug-run]:disabled { opacity: 1; color: white; background: var(--ds-dim); }
+.ks-debug .ks-table-wrap:has(.ks-state--error) { padding-bottom: 0; }
+.ks-debug .ks-table-wrap .ks-state--error { margin: 0; border-radius: 0; }
+
+.ks-asof__scrub input[type=range] { appearance: none; height: 4px; border-radius: 2px; }
+.ks-asof__scrub input[type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 20px; }
+
+.ks-metric-caption { font-size: .8125rem; line-height: 1.125rem; color: var(--ds-dim); }
+:is(.ks-debug__results, .ks-replay) > [data-slot=disclosure] > summary { font-weight: 500; }

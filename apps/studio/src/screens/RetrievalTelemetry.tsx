@@ -117,10 +117,10 @@ export function Stats({ t, onRetry }: { t: Telemetry | null; onRetry: (() => voi
     <div data-testid="telemetry-stats">
       <MetricStrip label="Past questions" aria-busy={loading} items={[
         { label: 'Questions', value: metric(tot?.events) },
-        { label: 'Asked by', value: metric(tot?.principals), caption: sample ? 'People and agents' : null },
-        { label: 'No answer', value: metric(tot?.zero_hit), caption: sample ? `${zeroHitRate(sample)} of questions` : loading ? placeholder : null },
-        { label: 'Typical time', value: metric(sample?.p50_ms, ' ms'), caption: sample ? <span title="95th percentile">Slow ones {orDash(sample.p95_ms, ' ms')}</span> : loading ? placeholder : null },
-        { label: 'Typical answer', value: metric(sample?.avg_pack_tokens), caption: sample ? <span title="Average answer in tokens">Tokens</span> : null },
+        { label: 'Asked by', value: metric(tot?.principals), caption: sample ? <span className="ks-metric-caption">People and agents</span> : null },
+        { label: 'No answer', value: metric(tot?.zero_hit), caption: sample ? <span className="ks-metric-caption">{zeroHitRate(sample)} of questions</span> : loading ? placeholder : null },
+        { label: 'Typical time', value: metric(sample?.p50_ms, ' ms'), caption: sample ? <span className="ks-metric-caption" title="95th percentile">Slow ones {orDash(sample.p95_ms, ' ms')}</span> : loading ? placeholder : null },
+        { label: 'Typical answer', value: metric(sample?.avg_pack_tokens), caption: sample ? <span className="ks-metric-caption" title="Average answer in tokens">Tokens</span> : null },
       ]} />
     </div>
   )
@@ -228,7 +228,7 @@ function Replay({ events, onTry, unavailable }: { unavailable?: boolean; onTry?:
   const event = events.find((e) => e.id === selected) ?? null
   return (
     <section className="ks-telemetry__block ks-telemetry__events" aria-label="Recent questions" data-testid="telemetry-replay">
-      <h2>Recent events</h2>
+      {!unavailable && <h2>Recent events</h2>}
         <div className="ks-table-wrap">
           <table className="ks-table ks-stacked">
             <thead><tr>{['Question or document','Asked by','When','Tool','Results','Time'].map(h => <th key={h}>{h}</th>)}</tr></thead>

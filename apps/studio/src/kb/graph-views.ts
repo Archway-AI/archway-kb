@@ -118,6 +118,7 @@ export interface ViewNode {
   x: number
   y: number
   r: number
+  boxWidth?: number
   lx: number
   ly: number
   anchor: Anchor
@@ -205,7 +206,8 @@ function collectBoxes(nodes: readonly ViewNode[], captions: readonly Caption[]):
 }
 
 export function nodeBox(n: ViewNode, mode: GraphMode) {
-  const width = Math.max(mode === 'path' ? 150 : 218, tw(n.label, LABEL_PX + 1) + 28)
+  const width = n.boxWidth ?? (mode === 'neighbourhood' ? 306 : mode === 'impact' ? 246 :
+    Math.max(218, tw(n.label, LABEL_PX + 1) + 28))
   const x = n.anchor === 'middle' ? n.lx - width / 2 : n.anchor === 'end' ? n.lx - width + 14 : n.lx - 14
   return { x, y: n.y - 29, width, height: 58 }
 }
@@ -271,7 +273,7 @@ export function describeHop(verb: string) {
 export const NEIGHBOUR_CAP = 25
 const LANES_PER_SIDE = 4
 const EXPANDED_MAX = 60
-const ROW = 78
+const ROW = 88
 
 export interface NeighbourhoodInput {
   focus: GNode
@@ -351,7 +353,7 @@ export function neighbourhoodView(input: NeighbourhoodInput): GraphViewModel {
   const overflow: GraphViewModel['overflow'] = []
   const columns = { in: { x: 330, lx: 318, anchor: 'end' as Anchor, rows: 0 }, out: { x: 870, lx: 882, anchor: 'start' as Anchor, rows: 0 } }
   const LABEL_W = 280
-  const top = 48
+  const top = 72
   const rowY = (n: number) => top + n * ROW
 
   // Rows first, so the focus can be centred on the taller column.
@@ -496,7 +498,7 @@ export function impactView({ focus, byUri, edges, depth }: { focus: GNode; byUri
   const overflow: GraphViewModel['overflow'] = []
   const list: Extract<ListModel, { kind: 'impact' }>['rows'] = []
   const deepest = (node: T): number => Math.max(node.depth, ...node.children.map(deepest))
-  const INDENT = 800 / Math.max(1, deepest(root))
+  const INDENT = 900 / Math.max(2, deepest(root))
   let row = 0
   const walk = (t: T, parent: ViewNode | null, path: string) => {
     const y = 80 + row * 112
@@ -509,8 +511,9 @@ export function impactView({ focus, byUri, edges, depth }: { focus: GNode; byUri
       kind: t.depth === 0 ? 'focus' : t.more ? 'more' : 'doc',
       uri: t.uri,
       title: t.more ? `${t.more} more dependents` : t.title,
-      label: fitText(text, Math.min(maxW - 24, INDENT - 64), LABEL_PX + 1),
-      ...(t.depth === 0 ? { subtitle: focusSubtitle(focus) } : {}),
+      label: fitText(text, Math.min(maxW - 24, INDENT - 64, 216), LABEL_PX + 1),
+      ...(t.depth === 0 ? { subtitle: focusSubtitle(focus) }
+        : parent && t.depth > 1 && !t.more ? { subtitle: fitText('Through ' + parent.title, 216, CAPTION_PX + 1) } : {}),
       x,
       y,
       r: t.depth === 0 ? 9 : t.more ? 4 : 6,
@@ -536,7 +539,7 @@ export function impactView({ focus, byUri, edges, depth }: { focus: GNode; byUri
     svgViewBox: { w: W, h: Math.max(160, 48 + row * 112) },
     nodes,
     edges: edgesOut,
-    captions: ['Changes here', 'Read these after', 'Then these', 'Then these'].slice(0, deepest(root) + 1).map((text, i) => ({ key: 'level:' + i, text, x:36 + i * INDENT, y:26, anchor:'start' })),
+    captions: ['Changes here', 'Read these after', 'Then these', 'Then these'].slice(0, deepest(root) + 1).map((text, i) => ({ key: 'level:' + i, text, x:36 + i * INDENT, y:i === 0 ? nodes[0]!.y - 46 : 26, anchor:'start' })),
     overflow,
     warnings: [],
     empty: root.children.length === 0 ? 'Nothing cites, governs or rests on this document.' : null,
@@ -624,7 +627,7 @@ export function lineageView(focusId: string, byId: ReadonlyMap<string, LineageDo
     if (i > 0) {
       const prev = nodes[i - 1] as ViewNode
       const me = nodes[i] as ViewNode
-      captions.push({ key: `verb:${d.id}`, text: 'replaced by', x: horizontal ? (x + prev.x) / 2 : lx + 28, y: horizontal ? y - 12 : y - 52, anchor })
+      captions.push({ key: `verb:${d.id}`, text: 'replaced by', x: horizontal ? (x + prev.x) / 2 : lx + 28, y: horizontal ? y + 5 : y - 52, anchor })
       edges.push({ key: `e:${d.id}`, kind: 'supersedes', d: '', from: prev.key, to: me.key })
     }
   })
@@ -721,7 +724,7 @@ export function findRoutes(from: string, to: string, edges: readonly GEdge[], ma
   return routes
 }
 
-export function pathView({ from, to, byUri, edges }: { from: GNode; to: GNode; byUri: ReadonlyMap<string, GNode>; edges: readonly GEdge[] }): GraphViewModel {
+export function pathView({ from, to, byUri, edges, narrow = false }: { narrow?: boolean; from: GNode; to: GNode; byUri: ReadonlyMap<string, GNode>; edges: readonly GEdge[] }): GraphViewModel {
   const routes = findRoutes(from.uri, to.uri, edges)
   const title = (u: string) => byUri.get(u)?.title ?? u
   const nodes: ViewNode[] = []
@@ -729,23 +732,33 @@ export function pathView({ from, to, byUri, edges }: { from: GNode; to: GNode; b
   const viewEdges: ViewEdge[] = []
   const M = 144
   const BAND = 170
+  const joined = !narrow && routes.length > 1
+  const center = 105 + (routes.length - 1) * BAND / 2
+  const endpointWidth = Math.min(230, (W - 2 * M) / Math.max(...routes.map(r => r.verbs.length)) - 28)
   routes.forEach((r, ri) => {
     const y = 105 + ri * BAND
     const k = r.nodes.length - 1
     const step = (W - 2 * M) / k
-    const maxW = Math.min(step - 56, 252)
-    captions.push({ key: `cap:route:${ri}`, text: `Route ${ri + 1} · ${k} link${k === 1 ? '' : 's'}`, x: 40, y: y - 66, anchor: 'start' })
+    const maxW = Math.min(step - 56, 200)
+    const key = (i: number) => joined && (i === 0 || i === k) ? (i === 0 ? 'from' : 'to') : `r${ri}:${i}`
+    if (!joined) captions.push({ key: `cap:route:${ri}`, text: `Route ${ri + 1} · ${k} link${k === 1 ? '' : 's'}`, x: 40, y: y - 66, anchor: 'start' })
     r.nodes.forEach((u, i) => {
       const x = M + i * step
       const end = i === 0 || i === k
-      nodes.push({ key: `r${ri}:${i}`, kind: end ? 'focus' : 'doc', uri: u, title: title(u), label: fitText(title(u), maxW, LABEL_PX + 1), x, y, r: end ? 9 : 6, lx: x, ly: y + 4, anchor: 'middle' })
+      if (!joined || !end || ri === 0) {
+        const row = joined && end ? center : y
+        const boxWidth = joined && end ? endpointWidth : Math.min(230, step - 28)
+        nodes.push({ key: key(i), kind: end ? 'focus' : 'doc', uri: u, title: title(u),
+          label: fitText(title(u), boxWidth - 28, LABEL_PX + 1), x, y: row, boxWidth,
+          r: end ? 9 : 6, lx: x, ly: row + 4, anchor: 'middle' })
+      }
       if (i > 0) {
         const px = M + (i - 1) * step
         const verb = r.verbs[i - 1] as string
-        captions.push({ key: `cap:r${ri}:${i}`, text: fitText(describeHop(verb), maxW, CAPTION_PX, true), x: (px + x) / 2, y: y - 38, anchor: 'middle' })
+        captions.push({ key: `cap:r${ri}:${i}`, text: fitText(describeHop(verb), maxW, CAPTION_PX, true), x: (px + x) / 2, y: joined ? y - 45 : step > 330 ? y + 5 : y - 38, anchor: 'middle' })
         const kind = (EDGE_ORDER.find((e) => verb.includes(e)) ?? 'related') as EdgeKindValue
-        const left = `r${ri}:${i - 1}`
-        const right = `r${ri}:${i}`
+        const left = key(i - 1)
+        const right = key(i)
         const reverse = verb.startsWith('←')
         viewEdges.push({ key: `e:r${ri}:${i}`, kind, d: '', from: reverse ? right : left, to: reverse ? left : right })
       }
@@ -860,7 +873,7 @@ export function overviewView({ nodes, edges, group, labelOf = (k) => k, source, 
     if (w > 0) pairs.push({ i, j, w })
   }
   const groups = keys.map((key, i) => ({ key, label: label(key), count: counts[i]! }))
-  if (group === 'collection-type' && keys.length > 6 && pairs.length > keys.length) {
+  if (group === 'collection-type' && ((keys.length > 6 && pairs.length > keys.length) || (narrow && pairs.length > 0))) {
     const origin = source && keys.includes(source) ? keys.indexOf(source) : pairs[0]!.i
     const outgoing = pairs.filter(pair => pair.i === origin).sort((a, b) => b.w - a.w)
     const rows = Math.ceil(outgoing.length / 2)
@@ -976,8 +989,8 @@ export function placeCanvasLabels(candidates: readonly LabelCandidate[], opts: {
   const placed: PlacedLabel[] = []
   const sorted = [...candidates].sort((a, b) => b.priority - a.priority || a.key - b.key)
   for (const c of sorted) {
-    const w = Math.max(measure(c.text, c.px), c.subtitle ? measure(c.subtitle, 11) : 0) + 10
-    const box: Box = { id: String(c.key), x: c.x - w / 2, y: c.y - c.px - 2, w, h: c.px + (c.subtitle ? 20 : 6) }
+    const w = Math.max(measure(c.text, c.px), c.subtitle ? measure(c.subtitle, 11) : 0) + (c.subtitle ? 24 : 10)
+    const box: Box = { id: String(c.key), x: c.x - w / 2, y: c.y - c.px - (c.subtitle ? 8 : 2), w, h: c.px + (c.subtitle ? 32 : 6) }
     let dx = 0
     let dy = 0
     if (c.pin && box.w <= opts.width - 2 * pad && box.h <= opts.height - 2 * pad) {
@@ -1029,4 +1042,30 @@ export function graphSetHref(set: HighlightSet, opts: { mode?: GraphMode; pod?: 
   const q = new URLSearchParams({ mode: opts.mode ?? 'overview', set: formatSet(set) })
   if (opts.pod) q.set('pod', opts.pod)
   return `/graph?${q.toString()}`
+}
+
+/** Keep document links and their directions when the columns need to stack. */
+export function phoneGraph(model: GraphViewModel): GraphViewModel {
+  if (model.mode === 'overview') return model
+  const captions: Caption[] = []
+  const nodes = model.nodes.map((node, i) => {
+    const y = 64 + i * 106
+    const label = fitText(node.label, 196, LABEL_PX + 1)
+    const caption = model.mode === 'impact' ? model.captions.find(c => c.x === node.x)
+      : model.mode === 'neighbourhood' ? model.captions.find(c => c.key === 'cap:' + node.key)
+      : model.mode === 'lineage' ? model.captions[i - 1]
+      : model.captions[i]
+    if (caption) captions.push({ ...caption, key: node.key + ':caption', anchor: 'middle', x: 202, y: y - 42 })
+    return { ...node, label, boxWidth: 306, x: 204, lx: 204, y, ly: y + 4, anchor: 'middle' as const }
+  })
+  const positions = new Map(nodes.map(n => [n.key, n]))
+  const edges = model.edges.map((edge, i) => {
+    const a = positions.get(edge.from)!
+    const b = positions.get(edge.to)!
+    const left = nodeBox(a, model.mode).x
+    const right = nodeBox(b, model.mode).x - 4
+    const track = 8 + (i % 8) * 4
+    return { ...edge, d: `M${left},${a.y} H${track} V${b.y} H${right}` }
+  })
+  return { ...model, nodes, edges, captions, boxes: collectBoxes(nodes, captions), svgViewBox: { w: 374, h: 106 * nodes.length + 10 } }
 }

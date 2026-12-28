@@ -148,7 +148,6 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
   const [pane, setPane] = useEditorPane()
 
   const [text, setText] = useState(initial)
-  const [hiddenLines, setHiddenLines] = useState(0)
   const { diagnostics, checking } = useChecks(text, lint)
   const handle = useRef<MarkdownEditorHandle | null>(null)
   const [rationale, setRationale] = useState('')
@@ -213,7 +212,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
 
   const checks = errors > 0
   const problems = (
-    <DiagnosticList hiddenLines={hiddenLines}
+    <DiagnosticList
       text={text}
       checking={checking}
       checks={checks}
@@ -299,7 +298,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
             pane={pane}
             text={text}
             knownUris={knownUris}
-            editor={<MarkdownEditor onFoldChange={setHiddenLines} initialText={initial} lint={lint} onChange={setText} onReady={onReady} complete={complete} />}
+            editor={<MarkdownEditor initialText={initial} lint={lint} onChange={setText} onReady={onReady} complete={complete} />}
           />
         </div>
 
@@ -314,7 +313,7 @@ function EditorBody({ id, uri, segments, title, lifecycle, source }: DocProps & 
               Why this change (required)
             </label>
             <Input
-              id="ks-rationale"
+              id="ks-rationale" required
               data-testid="propose-rationale"
               value={rationale}
               onChange={(e) => setRationale(e.target.value)}

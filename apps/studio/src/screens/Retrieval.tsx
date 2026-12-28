@@ -208,7 +208,7 @@ export function RetrievalScreen() {
                   options={ROOM_OPTIONS} />
               )}
               <button type="submit" className="ks-btn ks-btn--primary" data-testid="debug-run" disabled={searching || !query.trim() || (tab === 'scores' && !activeLens)}>
-                {searching ? 'Searching' : tab === 'pack' ? 'Preview' : 'Search'}
+                {searching ? 'Searching…' : tab === 'pack' ? 'Preview' : 'Search'}
               </button>
             </div>
             <div className="ks-debug__filters">
@@ -240,6 +240,7 @@ export function RetrievalScreen() {
                 <CustomLensBuilder
                   clearance={url.clearance}
                   scopes={list(url.scopes)}
+                  showScopes={result.status !== 'ready' || !result.data}
                   scopeOptions={scopeOptions}
                   podSlugs={podSlugs}
                   onChange={(patch) => setUrl(patch)}
@@ -249,7 +250,7 @@ export function RetrievalScreen() {
 
           {url.focus ? (
             <p className="ks-notice ks-debug__focus" data-tone="warning" data-testid="debug-focus">
-              <span><strong>{focusRow?.document.title ?? (index.status === 'loading' ? 'Loading…' : url.focus)}</strong>
+              <span>{focusRow?.document.title ?? (index.status === 'loading' ? 'Loading…' : url.focus)}
               {result.data && !result.data.current.hits.some(hit => hit.uri === url.focus) && ` is outside the top ${LIMIT} for this search`}</span>
               <button type="button" className="ks-btn" onClick={() => setUrl({ focus: null })}>
                 Clear focus
@@ -289,7 +290,7 @@ export function RetrievalScreen() {
                   lensLabel={lensLabel}
                   focus={url.focus || null}
                   focusMiss={url.focus ? focusMissReason(focusRow?.document, asOf ? Date.parse(asOf) : now) : null}
-                  historical={!!asOf} custom={isCustom}
+                  historical={!!asOf} custom={isCustom ? list(url.scopes) : null}
                 />
               </>
             ) : null
@@ -324,6 +325,7 @@ export function AsOfControl({ value, marks, onChange }: { value: string; marks: 
             </button>
             <input
               type="range"
+              style={{ background: `linear-gradient(to right, var(--ds-success) ${100 * (at < 0 ? 1 : at / Math.max(1, marks.length - 1))}%, var(--ds-line) 0)` }}
               min={0}
               max={marks.length - 1}
               step={1}
@@ -383,6 +385,7 @@ function AsOfDiffBanner({ asOf, now, then }: { asOf: string; now: readonly Hit[]
 }
 
 function CustomLensBuilder({
+  showScopes,
   clearance,
   scopes,
   scopeOptions,
@@ -390,6 +393,7 @@ function CustomLensBuilder({
   onChange,
 }: {
   clearance: string
+  showScopes: boolean
   scopes: readonly string[]
   scopeOptions: readonly string[]
   podSlugs: readonly string[]
@@ -420,7 +424,7 @@ function CustomLensBuilder({
           </label>
         ))}
       </div>
-      <Disclosure summary="For developers">{scopes.join(', ')}</Disclosure>
+      {showScopes && <Disclosure summary="For developers">{scopes.join(', ')}</Disclosure>}
 
     </div>
   )
@@ -437,7 +441,7 @@ export function Scores({
   custom,
 }: {
   historical?: boolean
-  custom?: boolean
+  custom?: readonly string[] | null
   current: Response
   baseline: Response | null
   query: string
@@ -459,51 +463,10 @@ export function Scores({
   const docLink = (h: Hit) => `/doc/${uriSegments(h.uri).join('/')}#${h.anchor}`
   const focusRank = current.hits.findIndex(h => h.uri === focus) + 1
 
-  return (
-    <div className="ks-debug__results">
-      <MetricStrip label="Search results" items={[
-        { label: 'Results', value: `${current.hits.length}${current.hits.length >= LIMIT ? '+' : ''}`, caption: `From ${podCounts.size} collection${podCounts.size === 1 ? '' : 's'} · Up to ${LIMIT} shown` },
-        ...(['clearance', 'lifecycle', 'validity'] as const).map(k => ({ label: historical && k === 'validity' ? 'Not in force' : FILTER_LABEL[k], value: current.filtered[k] ?? '—', caption: 'Left out' })),
-      ]} />
-      <div className="ks-table-wrap">
-        <table className="ks-table ks-stacked ks-hits">
-          <caption className="ks-visually-hidden">Per-stage scores for each hit</caption>
-          <HitColumns />
-          <tbody>
-            {!top && <tr><td colSpan={7}>No results with these filters. Change the words or widen the search.</td></tr>}
-            {current.hits.map((h, i) => {
-              return (
-                <tr key={h.chunk_id} data-testid="hit-row" data-pod={podOf(h.uri)} data-winner={i === 0 ? 'true' : undefined} data-focused={focus && h.uri === focus ? 'true' : undefined}>
-                  <td data-label="Place" className="ks-num">{i + 1}</td>
-                  <td className="ks-hits__section">
-                    <StudioLink href={docLink(h)}>{h.title}</StudioLink>
-                    <span className="ks-dim">{h.breadcrumb.split(' > ').at(-1)}</span>
-                  </td>
-                  <td data-label="Collection">
-                    {labels.get(podOf(h.uri)) ?? podOf(h.uri)}
-                  </td>
-                  <td data-label="Status">
-                    <LifecycleChip lifecycle={h.lifecycle} />
-                  </td>
-                  <td data-label="Word match" className="ks-num" data-testid="stage-bm25">
-                    <Stage stage={h.stages.bm25} />
-                  </td>
-                  <td data-label="Meaning match" className="ks-num" data-testid="stage-dense">
-                    <Stage stage={h.stages.dense} />
-                  </td>
-                  <td data-label="Combined" className="ks-num" data-testid="stage-rrf">
-                    <Stage stage={h.stages.rrf} digits={4} />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-      {custom && <p className="ks-muted">Choose at least one audience. Search uses only permissions you already have.</p>}
-      {current.filtered.scope > 0 && <p>Outside their scope · {current.filtered.scope} left out before ranking</p>}
+  const technical = (
       <Disclosure summary="For developers">
         {top && <p data-testid="winning-section"><strong>{top.title}</strong> · {highlight(top.snippet, words)}</p>}
+        {custom && <p>Requested scopes · {custom.join(', ')}</p>}
         <p data-testid="served-lens">{lensLabel} · {current.lens.principal}</p>
         {focus && <p>{focusRank ? `Focused document ranks #${focusRank} of ${current.hits.length}.` : focusMiss}</p>}
         <div className="ks-chips">
@@ -559,6 +522,52 @@ export function Scores({
         </section>
       ) : null}
       </Disclosure>
+  )
+  return (
+    <div className="ks-debug__results">
+      {custom && <p className="ks-muted">Choose at least one audience. Search uses only permissions you already have.</p>}
+      {current.filtered.scope > 0 && <p>Outside their scope · {current.filtered.scope} left out before ranking</p>}
+      {custom && technical}
+      <MetricStrip label="Search results" items={[
+        { label: 'Results', value: `${current.hits.length}${current.hits.length >= LIMIT ? '+' : ''}`, caption: <span className="ks-metric-caption">From {podCounts.size} collection{podCounts.size === 1 ? '' : 's'} · Up to {LIMIT} shown</span> },
+        ...(['clearance', 'lifecycle', 'validity'] as const).map(k => ({ label: historical && k === 'validity' ? 'Not in force' : FILTER_LABEL[k], value: current.filtered[k] ?? '—', caption: <span className="ks-metric-caption">Left out</span> })),
+      ]} />
+      <div className="ks-table-wrap">
+        <table className="ks-table ks-stacked ks-hits">
+          <caption className="ks-visually-hidden">Per-stage scores for each hit</caption>
+          <HitColumns />
+          <tbody>
+            {!top && <tr><td colSpan={7}>No results with these filters. Change the words or widen the search.</td></tr>}
+            {current.hits.map((h, i) => {
+              return (
+                <tr key={h.chunk_id} data-testid="hit-row" data-pod={podOf(h.uri)} data-winner={i === 0 ? 'true' : undefined} data-focused={focus && h.uri === focus ? 'true' : undefined}>
+                  <td data-label="Place" className="ks-num">{i + 1}</td>
+                  <td className="ks-hits__section">
+                    <StudioLink href={docLink(h)}>{h.title}</StudioLink>
+                    <span className="ks-dim">{h.breadcrumb.split(' > ').at(-1)}</span>
+                  </td>
+                  <td data-label="Collection">
+                    {labels.get(podOf(h.uri)) ?? podOf(h.uri)}
+                  </td>
+                  <td data-label="Status">
+                    <LifecycleChip lifecycle={h.lifecycle} />
+                  </td>
+                  <td data-label="Word match" className="ks-num" data-testid="stage-bm25">
+                    <Stage stage={h.stages.bm25} />
+                  </td>
+                  <td data-label="Meaning match" className="ks-num" data-testid="stage-dense">
+                    <Stage stage={h.stages.dense} />
+                  </td>
+                  <td data-label="Combined" className="ks-num" data-testid="stage-rrf">
+                    <Stage stage={h.stages.rrf} digits={4} />
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {!custom && technical}
     </div>
   )
 }
@@ -591,13 +600,15 @@ function ContextPack({ onBudget, ...req }: PackRequest & { onBudget: (value: num
     <section className="ks-pack" aria-label="What an agent gets">
       <div className="ks-pack__layout">
         <aside className="ks-card">
-          <h3>Room for {budget.toLocaleString()} tokens</h3>
-          {pack.status === 'error' && <p>Usage unavailable</p>}
+          <h3>{pack.status === 'ready' ? `${pack.data.tokens_used.toLocaleString()} of ${pack.data.token_budget.toLocaleString()} tokens` : 'Room for ' + budget.toLocaleString() + ' tokens'}</h3>
+          {pack.status === 'ready' && <div className="ks-pack__room"><span>Room</span>{budget.toLocaleString()} tokens</div>}
           <input className="ks-pack__budget" type="range" aria-label="Room" min={0} max={ROOM_OPTIONS.length - 1}
             value={ROOM_OPTIONS.findIndex(option => option.value === String(budget))}
             onChange={e => onBudget(Number(ROOM_OPTIONS[e.target.valueAsNumber]!.value))}
             aria-valuetext={`${budget.toLocaleString()} tokens`} />
           <span className="ks-dim">256 to 8,000 tokens</span>
+          {pack.status === 'error' && <p>Usage unavailable</p>}
+          {pack.status === 'ready' && <meter className="w-full" aria-label="Usage" value={pack.data.tokens_used} max={pack.data.token_budget} />}
           {pack.status === 'ready' && <p className="ks-pack__tokens" data-testid="context-tokens">
             <span data-metric role="meter" aria-label="Tokens used" aria-valuemin={0}
               aria-valuemax={pack.data.token_budget} aria-valuenow={pack.data.tokens_used}>{pack.data.tokens_used.toLocaleString()}</span> tokens used · {pack.data.items.length} sections{pack.data.items.length > 0 && ` from ${new Set(pack.data.items.map(item => item.uri)).size} documents`}
@@ -606,14 +617,14 @@ function ContextPack({ onBudget, ...req }: PackRequest & { onBudget: (value: num
         {pack.status === 'loading' && <Loading onRetry={pack.reload} label="Loading sections…" />}
         {pack.status !== 'loading' && <div className="ks-pack__sections">
           <div className="ks-table-wrap"><table className="ks-table ks-stacked">
-            <thead><tr>{['', 'Section, in the order given', ...(pack.data?.items.length ? ['Document'] : []), 'Collection', 'Tokens'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{['', 'Section, in the order given', 'Collection', 'Tokens'].map(h => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>{pack.status === 'ready' && pack.data.items.map((item,i) => (
               <tr key={item.chunk_id}>
                 <td data-label="Place">{i + 1}</td>
                 <td><button type="button" className="ks-section-button" aria-expanded={selected === item.chunk_id} onClick={() => setSelected(selected === item.chunk_id ? '' : item.chunk_id)}>
-                  {item.breadcrumb?.split(' > ').slice(1).join(' · ') || 'Overview'}
+                  {index.data?.byUri.get(item.uri)?.document.title ?? item.breadcrumb?.split(' > ')[0] ?? '—'}
+                  <small className="ks-muted">{item.breadcrumb?.split(' > ').slice(1).join(' · ') || 'Overview'}</small>
                 </button></td>
-                <td data-label="Document">{index.data?.byUri.get(item.uri)?.document.title ?? item.breadcrumb?.split(' > ')[0] ?? '—'}</td>
                 <td data-label="Collection">{labels.get(podOf(item.uri)) ?? podOf(item.uri)}</td>
                 <td data-label="Tokens">{sectionTokens(item.text)}</td>
               </tr>
@@ -664,7 +675,7 @@ function SearchState({ failure, onRetry }: { failure?: ReactNode; onRetry?: () =
     }))} />
     <div className="ks-table-wrap">
       <table className="ks-table ks-stacked ks-hits" aria-label="Search results"><HitColumns /></table>
-      {failure ?? <Loading onRetry={onRetry} label="Searching…" />}
+      {failure ?? <Loading rows={6} onRetry={onRetry} label="Searching…" />}
     </div>
   </>
 }

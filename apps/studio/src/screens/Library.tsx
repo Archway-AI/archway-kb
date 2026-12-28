@@ -16,7 +16,6 @@ import type { HighlightSet } from '../kb/graph-views.ts'
 import { NARROW_QUERY, useMediaQuery } from '../kb/media.ts'
 import { podOf, uriSegments } from '../kb/paths.ts'
 import { podLabels } from '../kb/pods.ts'
-import { relativeTime } from '../kb/time.ts'
 import { monthLabel, timelineGroups } from '../kb/timeline.ts'
 import { useUrlState } from '../kb/url-state.ts'
 import './library.css'
@@ -107,8 +106,8 @@ export function LibraryScreen() {
   const index = useDocIndex()
   if (index.status === 'loading')
     return <>
-      <div className="ks-loading-tabs" aria-hidden="true"><strong>Active</strong> Draft Replaced</div>
-      <IndexLoading onRetry={index.reload} label="Loading the library…" />
+      <div className="ks-loading-tabs" aria-hidden="true"><strong>Active</strong><span>Draft</span><span>Replaced</span></div>
+      <IndexLoading rows={6} onRetry={index.reload} label="Loading the library…" />
     </>
   if (index.status === 'error') return <div className="ks-library-failure"><ErrorState title="The library did not load" error={index.error} onRetry={index.reload} home /></div>
   return <Library index={index.data} />
@@ -243,7 +242,6 @@ function Library({ index }: { index: DocIndex }) {
       id: 'updated',
       label: 'Changed',
       phone: 'value',
-      align: 'right',
       sort: (a, b) => a.updated_at.localeCompare(b.updated_at),
       cell: (r) => <time dateTime={r.updated_at}>{shortDate(r.updated_at)}</time>,
     },
@@ -257,7 +255,7 @@ function Library({ index }: { index: DocIndex }) {
       <EmptyState
         icon={<BookOpen />}
         title="No knowledge yet"
-        description="Add the documents your team and your agents work from. It takes five steps."
+        description={<span className="ks-empty-guidance">Add the documents your team and your agents work from. It takes five steps.</span>}
         secondaryLabel="New document"
         onSecondary={() => navigate('/new')}
         primaryLabel="Set up Knowledge"
@@ -291,7 +289,7 @@ function Library({ index }: { index: DocIndex }) {
         />
         <Popover open={filterOpen} onOpenChange={setFilterOpen}>
           <PopoverTrigger asChild><Button className="ks-library-filter" variant="secondary"><ListFilter size={14} aria-hidden /> Filter</Button></PopoverTrigger>
-          <PopoverContent align="end" aria-label="Filter documents" className="ks-library-options">
+          <PopoverContent align="end" alignOffset={narrow ? 0 : -129} aria-label="Filter documents" className="ks-library-options">
             <div className="ks-filter-fields">
               <label>
                 Kind
@@ -450,7 +448,7 @@ function Library({ index }: { index: DocIndex }) {
                   {timelineGroups(list, all).map((m) => (
                     <section key={m.month} className="ks-timeline__month">
                       <h3 className="ks-timeline__head">
-                        {monthLabel(m.month).replace(new RegExp(' ' + new Date(now).getUTCFullYear() + '$'), '')}{' · '}
+                        {monthLabel(m.month).replace(new RegExp(' ' + new Date(now).getUTCFullYear() + '$'), '')}{' '}
                         <span className="ks-dim" data-metric>
                           {m.total.toLocaleString()} {m.total === 1 ? 'document' : 'documents'}
                         </span>
@@ -479,7 +477,6 @@ function Library({ index }: { index: DocIndex }) {
           podLabel={label(podOf(previewRow.uri))}
           degrees={degrees instanceof Map ? (degrees.get(previewRow.uri) ?? null) : degrees === 'error' ? 'error' : 'loading'}
           href={docPath(previewRow.uri)}
-          now={now}
           onClose={() => setPreview(null)}
         />
       ) : null}
@@ -548,7 +545,6 @@ export function PreviewPopover({
   degrees,
   onRetry,
   href,
-  now,
   onClose,
 }: {
   row: KbDocIndexRow
@@ -556,7 +552,6 @@ export function PreviewPopover({
   onRetry?: () => void
   degrees: Degrees | null | 'loading' | 'error'
   href: string
-  now: number
   onClose: () => void
 }) {
   const navigation = useStudioNavigation()
@@ -571,7 +566,8 @@ export function PreviewPopover({
     }
   }
   const d = row.document
-  const count = (pick: (x: Degrees) => number) => (degrees === 'loading' ? '…' : degrees === 'error' || degrees === null ? 'Unavailable' : pick(degrees).toLocaleString())
+  const unavailable = degrees === 'error' || degrees === null
+  const count = (pick: (x: Degrees) => number) => (degrees === 'loading' ? '…' : unavailable ? 'Unavailable' : pick(degrees).toLocaleString() + (pick(degrees) === 1 ? ' document' : ' documents'))
 
   const narrow = useMediaQuery(NARROW_QUERY)
   const actions = (
@@ -601,20 +597,20 @@ export function PreviewPopover({
 
           <dt>Kind</dt>
           <dd>{d.lane === 'law' ? 'Rule' : 'Evidence'}</dd>
+          {narrow && <><dt>Type</dt><dd>{d.type}</dd></>}
           <dt>Who sees it</dt>
           <dd>{visibility(d, podLabel)}</dd>
           <dt>Changed</dt>
-          <dd>{relativeTime(row.updated_at, now)}</dd>
-          <dt>{narrow ? 'Links in' : 'Linked from'}</dt>
+          <dd>{shortDate(row.updated_at)}</dd>
+          <dt>Linked from</dt>
           <dd data-metric data-testid="preview-inbound">
             {count((x) => x.inbound)}
           </dd>
         </dl>
         <dl className="ks-preview__props">
-          <dt>Type</dt>
-          <dd>{d.type}</dd>
+          {!narrow && <><dt>Type</dt><dd>{d.type}</dd></>}
           <dt>Links out</dt>
-          <dd data-metric data-testid="preview-outbound">
+          <dd data-metric data-testid="preview-outbound" data-unavailable={unavailable || undefined}>
             {count((x) => x.outbound)}
           </dd>
         </dl>

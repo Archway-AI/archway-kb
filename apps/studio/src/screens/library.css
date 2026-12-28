@@ -202,7 +202,7 @@
 .ks-library .ks-timeline__row .ks-doccard__title small { white-space: normal; }
 .ks-library .ks-timeline__row time { font-size: .8125rem; }
 
-.ks-library-options[data-slot] { width: min(26rem, 94vw); }
+.ks-library-options[data-slot] { width: min(22rem, 94vw); }
 .ks-library-options { max-height: min(80dvh, var(--radix-popover-content-available-height)); overflow: auto; }
 .ks-preview__props dd { text-align: right; overflow-wrap: anywhere; }
 .ks-library [data-slot=list-controls] {
@@ -296,7 +296,8 @@
 
 .ks-preview__props dt { font-size: .8125rem; }
 .ks-preview__error { font-size: .875rem; font-weight: 500; }
-.ks-preview__props dd[data-metric]:last-child { font-size: .8125rem; }
+.ks-preview__props dd[data-metric]:last-child { font-size: .875rem; }
+.ks-preview__props dd[data-metric][data-unavailable]:last-child { font-size: .8125rem; }
 .ks-filter-fields label small { font-size: .8125rem; }
 
 .ks-row-kind [data-slot=badge] { font-weight: 400; }
@@ -308,3 +309,21 @@
 .ks-loading-tabs strong { font-weight: 500; color: var(--ds-foreground); border-bottom: 2px solid currentColor; }
 .ks-library .ks-doccard__title .ks-lock { font-weight: 400; }
 .ks-library .ks-timeline__head .ks-dim { font-size: .8125rem; }
+
+[data-testid=library-preview-popover] .ks-preview__props { row-gap: .625rem; }
+[data-testid=library-preview-popover] .ks-preview__props + dl { margin-top: 1rem; }
+.ks-library [data-slot=tabs-list] { gap: 1rem; border-bottom: 1px solid var(--ds-line); }
+@container (min-width: 46.01rem) {
+  .ks-library .ks-library__body :is(.ks-doccard, .ks-timeline__row) { grid-template-columns: minmax(0, 1fr) auto auto fit-content(25%) auto; }
+}
+@media (max-width: 40rem) {
+  .ks-library__table [data-slot=data-table], .ks-library__group > .ks-library__list { margin-inline: -1rem; border-radius: 0; border-inline: 0; }
+  .ks-library .ks-library__body .ks-doccard { padding-inline: 1rem; }
+}
+
+.ks-library .ks-timeline__head { font-size: .9375rem; }
+.ks-library__list { overflow: hidden; }
+
+.ks-preview__error + .ks-preview__actions { margin-top: 1rem; }
+.ks-library > [data-slot=empty-state] { gap: .5rem; }
+.ks-library > [data-slot=empty-state] p { margin-block: 0; }

@@ -142,7 +142,7 @@ function IndexStep({ docCount, onContinue }: { docCount: number | null; onContin
         </Disclosure>}
       </section>
       {summary && summary.quarantined > 0 && <p className="ks-notice ks-pods__row" data-tone="warning" data-testid="day0-quarantine">
-        {summary.quarantined} {summary.quarantined === 1 ? 'file was' : 'files were'} held back. Health shows held-back files found through broken links. <StudioLink className="ks-btn" href="/health?queue=broken-links">Open Health</StudioLink>
+        <strong>{summary.quarantined} {summary.quarantined === 1 ? 'file was' : 'files were'} held back.</strong> <span className="ks-muted">Health shows held-back files found through broken links.</span> <StudioLink className="ks-btn" href="/health?queue=broken-links">Open Health</StudioLink>
       </p>}
       <div className="ks-pods__row">
         {summary && <button className="ks-btn ks-btn--primary" disabled={busy} onClick={onContinue}>Continue</button>}
@@ -217,7 +217,7 @@ function RecallStep({ state, setState, onHit, onContinue }: { onContinue: () => 
           Question
         </label>
         <div className="ks-question-input">
-          <Search size={14} aria-hidden />
+          {!(state && 'hit' in state && state.hit) && <Search size={14} aria-hidden />}
           <input id="ks-day0-recall" className="ks-input" type="search" value={query} placeholder="Ask what your agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="day0-recall-query" />
         </div>
         <button type="submit" className={state && 'hit' in state && state.hit ? 'ks-btn' : 'ks-btn ks-btn--primary'} disabled={busy || !query.trim()} data-testid="day0-recall-run">
@@ -234,7 +234,7 @@ function RecallStep({ state, setState, onHit, onContinue }: { onContinue: () => 
           <>
             <section className="ks-card" role="status" data-testid="day0-recall-hit">
               <h3>First result <span className="ks-found">Found</span></h3>
-              <strong>{state.hit.breadcrumb || state.hit.title}</strong>
+              <strong>{state.hit.breadcrumb?.replaceAll(' > ', ', ') || state.hit.title}</strong>
               <p>{state.hit.snippet}</p>
             </section>
             <div className="ks-pods__row">

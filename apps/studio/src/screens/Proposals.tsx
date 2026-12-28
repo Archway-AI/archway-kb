@@ -34,7 +34,7 @@ type Decision = z.input<typeof ProposalDecision>
 
 const liveApproval = 'Approval records the decision. A person must still apply the change.'
 function useApproval() {
-  return useContext(Demo) ? 'In the demo, approval updates existing documents immediately. A person must apply new documents.' : liveApproval
+  return useContext(Demo) ? 'In sample data, approval updates existing documents immediately. A person must apply new documents.' : liveApproval
 }
 
 export const PROPOSAL_TABS = ['open', 'accepted', 'declined', 'withdrawn', 'all'] as const
@@ -107,7 +107,7 @@ export function proposalHeading(p: Proposal, uriOf: (id: string) => string | und
 }
 
 export function StatusChip({ status }: { status: Status }) {
-  if (status === 'declined') return <Badge tone="idle">{TAB_LABEL[status]}</Badge>
+  if (status === 'declined' || status === 'withdrawn') return <Badge tone="idle">{TAB_LABEL[status]}</Badge>
   return <Chip value={TAB_LABEL[status]} tone={STATUS_TONE[status]} />
 }
 
@@ -153,6 +153,8 @@ function ProposalItem({
   onSelect: (id: string) => void
   lintErrors?: number | null
 }) {
+  const filer = classifyActor(p.proposed_by)
+  const summary = p.target_document_id ? reasonForReview(p).trim().replace(/\.$/, '') : null
   return (
     <button
       type="button"
@@ -166,11 +168,14 @@ function ProposalItem({
       <span className="ks-proposals__item-title">{proposalHeading(p, uriOf)}</span>
       {selected && p.status !== 'open' && <span className="ks-proposals__item-meta ks-selected">Selected</span>}
       {p.status === 'open' ? <>
-        <span className="ks-proposal-summary">{reasonForReview(p)}</span>
+        <span className="ks-proposal-summary">{summary ? summary + ', from ' : 'From '}{filer.name}
+          {!p.target_document_id && <> <Chip value="New document" /></>}
+          {filer.kind === 'agent' && <span className="ks-actor__pill" data-testid="agent-pill">Agent</span>}
+        </span>
         <span className="ks-proposals__item-meta"><InboxTime iso={p.created_at} /></span>
       </> : <span className="ks-proposal-summary">{TAB_LABEL[p.status]} · {classifyActor(p.proposed_by).name} · <FiledTime short iso={p.created_at} /></span>}
       <span className="ks-chips">
-        {!p.target_document_id ? <Chip value="New document" /> : null}
+        {p.status !== 'open' && !p.target_document_id ? <Chip value="New document" /> : null}
         {p.decline_code && <span className="ks-visually-hidden">{DECLINE_LABEL[p.decline_code]}</span>}
         {lintErrors ? (
           <span className="ks-chip" data-tone="danger" data-testid="lint-badge">
@@ -437,25 +442,26 @@ function SplitCell({ line, side }: { line: DiffLine | null; side: 'old' | 'new' 
 export function SplitDiffView({ hunks, added, removed, simplified = false }: { hunks: readonly Hunk[]; added: number; removed: number; simplified?: boolean }) {
   return (
     <div className="ks-diff" data-testid="proposal-diff" data-mode="split">
-      <div className="ks-diff__split-row"><strong>Current text</strong><strong>Proposed text</strong></div>
+
       <p className="ks-diff__stats">
         <span className="ks-diff__add-count">+{added}</span> <span className="ks-diff__del-count">−{removed}</span>
         {simplified ? <SimplifiedChip /> : null}
       </p>
       {hunks.length === 0 ? <p className="ks-dim">No changes: the proposal matches the current document.</p> : null}
-      {hunks.map((h) => (
-        <div key={hunkHeader(h)} className="ks-diff__hunk">
-          <div className="ks-diff__header ks-mono">{hunkHeader(h)}</div>
-          <div className="ks-diff__split">
-            {splitRows(h.lines).filter(r => r.left?.text.trim() || r.right?.text.trim()).map((r, i) => (
-              <div key={i} className="ks-diff__split-row">
-                <SplitCell line={r.left} side="old" />
-                <SplitCell line={r.right} side="new" />
+      <div className="ks-diff__cards">
+        {(['old', 'new'] as const).map(side => (
+          <section className="ks-diff__card" key={side}>
+            <h4>{side === 'old' ? 'Current text' : 'Proposed text'}</h4>
+            {hunks.map(h => (
+              <div key={hunkHeader(h)} className="ks-diff__hunk">
+                {splitRows(h.lines).filter(r => r.left?.text.trim() || r.right?.text.trim()).map((r, i) => (
+                  <SplitCell key={i} line={side === 'old' ? r.left : r.right} side={side} />
+                ))}
               </div>
             ))}
-          </div>
-        </div>
-      ))}
+          </section>
+        ))}
+      </div>
     </div>
   )
 }
@@ -527,7 +533,7 @@ export function DecisionPanel({
       <p className="ks-muted">{approval} {!newDocument && 'Applying can overwrite other edits because the server does not check for overlaps.'}</p>
       {!ready && <p className="ks-muted">Approval is unavailable until the current document loads and you can review the change.</p>}
       {hold && <p className="ks-muted">{hold}</p>}
-      {readOnly && <p className="ks-notice" data-tone="warning">This collection is read only · You can still decline with decision access.</p>}
+      {readOnly && <p className="ks-notice" data-tone="danger"><strong>This collection is read only</strong> <span className="ks-muted">You can still decline with decision access.</span></p>}
       <div className="ks-proposals__decide-row">
         <button type="button" className={declining ? 'ks-btn' : 'ks-btn ks-btn--primary'} disabled={busy || !ready || readOnly || !!hold} onClick={() => onDecide('accept', '', note)} data-testid="accept">
           {newDocument ? 'Approve new document' : 'Approve change'}
@@ -699,6 +705,7 @@ function Inbox({ requested }: { requested: string | null }) {
   if (res.status === 'error') return <ErrorState error={res.error} onRetry={res.reload} />
 
   const more = res.data.nextCursor !== null
+  const openCount = !more ? counts.open : counts.open > 0 ? `${counts.open}+` as const : undefined
   const loadMore = async () => {
     setLoadingMore(true)
     setMoreError(null)
@@ -811,11 +818,12 @@ function Inbox({ requested }: { requested: string | null }) {
           tabs={PROPOSAL_TABS.map((t) => ({
             id: t,
             label: TAB_LABEL[t],
-            count: !more ? counts[t] : t === 'open' && counts.open > 0 ? `${counts.open}+` : undefined,
+            count: t === 'open' ? openCount : t === 'all' && !more ? counts.all : undefined,
+            title: !more ? TAB_LABEL[t] + ' ' + counts[t] : undefined,
             testId: `tab-${t}`,
           }))}
         />
-        {more && <p className="ks-muted ks-proposals__partial">Counts cover the proposals loaded so far.</p>}
+        {more && !moreError && <p className="ks-muted ks-proposals__partial">Counts cover the proposals loaded so far.</p>}
         <div className="ks-proposal-scope">
           <div className="ks-scope"><ScopeSwitcher /></div>
           {tab === 'open' && shown.length > 0 && <Button aria-pressed={grouped} onClick={() => setGrouped(!grouped)}>
@@ -858,7 +866,10 @@ function Inbox({ requested }: { requested: string | null }) {
           )}
           {more && <div className={moreError ? 'ks-notice ks-load-more' : undefined}
             data-tone={moreError ? 'danger' : undefined} role={moreError ? 'alert' : undefined}>
-            {moreError && <span>Could not load more{moreError !== 'Request unavailable' && ' · ' + moreError}</span>}
+            {moreError && <div>
+              <strong>Could not load more{moreError !== 'Request unavailable' && ' · ' + moreError}</strong>
+              <p className="ks-muted ks-proposals__partial">Counts cover the proposals loaded so far.</p>
+            </div>}
             <button type="button" className="ks-btn" disabled={loadingMore} onClick={loadMore} data-testid="proposals-load-more">
               {loadingMore ? 'Loading…' : moreError ? 'Try again' : 'Load more'}
             </button>
@@ -946,9 +957,10 @@ export function ProposalDetail({
   const target = p.target_document_id ? index.data?.byId.get(p.target_document_id) : undefined
   const location = proposedLocation(p)
   const lane = target?.document.lane ?? (location && uriSegments(location)[1])
+  const filer = classifyActor(p.proposed_by)
   const facts = <dl className="ks-decision-facts">
     <dt>Status</dt><dd><StatusChip status={p.status} /></dd>
-    <dt>Filed by</dt><dd>{classifyActor(p.proposed_by).name}</dd>
+    <dt>Filed by</dt><dd>{filer.name}</dd>
     <dt>Filed</dt><dd><FiledTime iso={p.created_at} /></dd>
     <dt>Decided by</dt><dd>{p.decided_by ? classifyActor(p.decided_by).name : 'Not known'}</dd>
     <dt>Decided</dt><dd>{p.decided_at ? <FiledTime iso={p.decided_at} /> : 'Not known'}</dd>
@@ -981,7 +993,10 @@ export function ProposalDetail({
   const why = reasonForReview(p)
   const marker = why.indexOf('Proposed location:')
   const reason = marker < 0 ? why : why.slice(0, marker)
-  const proposedPath = marker < 0 ? null : why.slice(marker)
+  const collection = location && pods.data?.pods.find(pod => pod.slug === podOf(location))?.title
+  const proposedPath = marker < 0 ? null : location && collection
+    ? 'Proposed location: ' + [collection, ...readablePath(location).split(' / ').slice(0, -1)].join(' / ')
+    : why.slice(marker)
   return (
     <article className="ks-card ks-proposals__detail" data-testid="proposal-detail" aria-label="Proposal">
       <header className="ks-proposals__detail-head">
@@ -993,7 +1008,11 @@ export function ProposalDetail({
           {p.decline_code ? <Chip value={DECLINE_LABEL[p.decline_code]} tone="warning" /> : null}
         </div>
       </header>
-      <div className="ks-filed"><ActorBadge proposedBy={p.proposed_by} /> · <FiledTime iso={p.created_at} /></div>
+      <div className="ks-filed">
+        {filer.kind === 'agent' && <span className="ks-actor__pill" data-testid="agent-pill">Agent</span>}
+        <span title={p.proposed_by}>{filer.name},</span>
+        <FiledTime iso={p.created_at} />
+      </div>
       <section>
         <h3 className="ks-proposals__subhead">Why</h3>
         <p className="ks-proposals__rationale">
@@ -1177,7 +1196,7 @@ function BatchChange(props: ChangeProps) {
   return (
     <>
       <Change {...props} review={review} batch />
-      {review.summary}
+      {review.summary && <div className="ks-batch-summary">{review.summary}</div>}
       {props.source && review.diff && <Disclosure summary="For developers">
         <TargetDiff full source={props.source} proposed={props.proposal.proposed_markdown} mode={review.mode} preview={null} diff={review.diff} />
       </Disclosure>}
@@ -1217,8 +1236,8 @@ function Change({ proposal: p, source, knownUris, batch, review: { mode, setMode
   const comparison = source && diff && <TargetDiff source={source} proposed={p.proposed_markdown} mode={mode} preview={preview} diff={diff} />
   return (
     <section ref={section} tabIndex={-1}>
-      {changed && <p className="ks-notice" data-tone="warning"><strong>The document changed after filing</strong> <span className="ks-muted">Compare both versions.</span></p>}
       {!batch && <h3 className="ks-proposals__subhead">What changes</h3>}
+      {changed && <p className="ks-notice ks-filing-change" data-tone="warning"><strong>The document changed after filing</strong> <span className="ks-muted">Compare both versions.</span></p>}
       {rename && <p>{rename} This request comes from their note. Approval alone does not rename the file.</p>}
       {special && source ? <>
         {modes}

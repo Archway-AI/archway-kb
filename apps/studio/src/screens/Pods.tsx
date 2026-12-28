@@ -140,12 +140,15 @@ export function IndexSummaryView({ summary, showDetails = true }: { summary: KbI
           </dd>
         </div>
       </dl>
-      {showDetails && <Disclosure summary="For developers"><IndexDetails summary={summary} /></Disclosure>}
       {summary.quarantined > 0 && (
         <p className="ks-notice" data-tone="warning" data-testid="day0-quarantine">
-          {summary.quarantined.toLocaleString()} file{summary.quarantined === 1 ? ' was' : 's were'} quarantined and not loaded. <StudioLink href="/health?queue=broken-links">Health</StudioLink> lists held-back files found through broken links.
+          <span>
+            {summary.quarantined.toLocaleString()} file{summary.quarantined === 1 ? ' was' : 's were'} held back and not loaded (quarantined).{' '}
+            <StudioLink href="/health?queue=broken-links">Health</StudioLink> lists held-back files found through broken links.
+          </span>
         </p>
       )}
+      {showDetails && <Disclosure summary="For developers"><IndexDetails summary={summary} /></Disclosure>}
     </>
   )
 }
@@ -229,7 +232,7 @@ export function Snippet({ title, description, text, testId }: { title: string; d
     <div className="ks-pods__snippet">
       <div className="ks-pods__snippet-head">
         <div>{description ? <><h3>{title}</h3><span className="ks-muted">{description}</span></> : <span className="ks-muted">{title}</span>}</div>
-        <button type="button" className="ks-btn" onClick={copy} data-testid={`${testId}-copy`}>
+        <button type="button" className="ks-btn" onClick={copy} data-copied={copied === 'ok'} data-testid={`${testId}-copy`}>
           {copied === 'ok' ? 'Copied' : 'Copy'}
         </button>
       </div>
@@ -374,7 +377,14 @@ export function ReindexCard({ canManage, pods }: { canManage: boolean; pods: KbP
             {busy === 'incremental' ? 'Updating…' : 'Update now'}
           </button>
         </div>}
-        {busy ? <div role="status" className="ks-index-loading" aria-label="Updating"><span className="ks-skeleton" /><span className="ks-skeleton" /></div> : summary ? <IndexSummaryView summary={summary} showDetails={false} /> : null}
+        {busy ? <div role="status" className="ks-index-loading" aria-label="Updating"><span className="ks-skeleton" /><span className="ks-skeleton" /></div> : summary ? <IndexSummaryView summary={summary} showDetails={false} /> : !canManage ? (
+          <dl className="ks-kpis ks-pods__summary">
+            {Object.entries(SUMMARY_FIELDS).filter(([key]) => key !== 'chunks').map(([key, label]) => (
+              <div key={key} className="ks-kpi"><dt className="ks-kpi__label">{label}</dt><dd className="ks-kpi__value">—</dd></div>
+            ))}
+            <div className="ks-kpi"><dt className="ks-kpi__label">Took</dt><dd className="ks-kpi__value">—</dd></div>
+          </dl>
+        ) : null}
         {canManage && !busy && result && !result.ok ? (
           <p className="ks-notice ks-pods__row" data-tone="danger" role="alert">
             <strong>Could not update the index</strong> {result.message !== 'Request unavailable' && result.message} <button type="button" className="ks-btn" disabled={busy !== null} onClick={() => run(lastFull)}>Try again</button>
@@ -459,7 +469,7 @@ export function AttachCard({ principalPods, helper, onAttached }: { principalPod
         data-testid={`attach-${key}`}
       />
       {key === 'slug' && duplicate && <span className="ks-notice" data-tone="danger" id="address-error" role="alert" data-testid="attach-message">Address name already used</span>}
-      {key !== 'path' && <span className="ks-muted">Optional</span>}
+      {key !== 'path' && key !== 'slug' && <span className="ks-muted">Optional</span>}
       {key === 'path' && helper && <span className="ks-muted">{helper}</span>}
       {key === 'path' && missingPath && <span role="alert" data-testid="attach-message">{message.text}</span>}
     </label>

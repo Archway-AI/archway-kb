@@ -451,7 +451,7 @@ async function retrieval(page: Page) {
   check('Room has one visible bar', await page.locator('.ks-pack aside :is(.ks-meter, input[type=range]):visible').count() === 1, 'Preview')
   check('Room slider matches the selected budget', await room.isVisible() && await room.getAttribute('aria-valuetext') === '4,000 tokens', 'Preview')
   const text = (await tokens.innerText()).replace(/\s+/g, ' ')
-  check('retrieval: hydrate context pack with token count', /\d[\d,]* tokens used/.test(text) && await page.getByRole('heading', { name: 'Room for 4,000 tokens' }).isVisible(), text)
+  check('retrieval: hydrate context pack with token count', /\d[\d,]* tokens used/.test(text) && await page.getByRole('heading', { name: /[\d,]+ of 4,000 tokens/ }).isVisible(), text)
 }
 
 async function health(page: Page) {
@@ -544,6 +544,12 @@ async function editor(page: Page) {
     .waitFor({ timeout: 5000 })
   const lastLine = await page.locator('.cm-lineNumbers .cm-gutterElement').last().textContent()
   check('Checks match the folded editor gutter', (await page.getByTestId('lint-diagnostic').first().innerText()).includes('Line ' + lastLine), 'Line ' + lastLine)
+  await page.getByTestId('source-toggle').click()
+  const writeLine = await page.locator('.cm-lineNumbers .cm-gutterElement').last().textContent()
+  const issue = page.getByTestId('lint-diagnostic').filter({ hasText: /restricted collection/i }).first()
+  check('Write and Source report the same source location', writeLine === lastLine &&
+    (await issue.innerText()).includes('Line ' + lastLine), JSON.stringify({ writeLine, lastLine }))
+  await page.getByTestId('source-toggle').click()
   const disabled = await page.locator('[data-testid="propose-update"]').isDisabled()
   await page.getByText('More', { exact: true }).first().click()
   check('Unsent changes show the proposed text', await page.getByText('Unsent changes', { exact: true }).isVisible() &&
@@ -1033,7 +1039,7 @@ async function proposalsTriage(page: Page) {
   const batch = page.getByTestId('proposal-batch').filter({ hasText: 'Codex filed' }).first()
   const head = (await batch.getByTestId('batch-toggle').innerText()).replace(/\s+/g, ' ')
   await batch.locator('[data-testid="proposal-item"]').first().click()
-  const pills = await page.getByTestId('proposal-detail').getByTestId('agent-pill').count()
+  const pills = await batch.getByTestId('proposal-item').first().getByTestId('agent-pill').count()
   check(
     'proposals: Requests and Suggestions, one agent batch',
     requests &&
@@ -1611,6 +1617,9 @@ async function readingTools(page: Page) {
   await open(page, V2, '[data-testid=reading]')
   await page.getByRole('button', {name:/Assistant/i}).first().click()
   await page.getByTestId('agent-pack-tokens').waitFor()
+  const actions = page.locator('.ks-agent__actions')
+  const labels = await actions.locator('button, a').allTextContents()
+  check('Assistant puts document copies first', labels.join('|') === 'Copy the document|Copy agent address|Search tests|Connect an agent', labels.join(', '))
   const section = page.locator('.ks-agent__items details').first()
   check('Assistant opens the first section', await section.locator('pre').isVisible(), 'Section body')
   await section.locator('summary').first().click()
@@ -1735,6 +1744,8 @@ async function menuFocus(page: Page) {
   await open(page, V2, '[data-testid=doc-agent-menu]')
   const more = page.getByTestId('doc-agent-menu')
   await more.press('Enter')
+  const items = await page.getByRole('menu').getByRole('menuitem').allTextContents()
+  check('Document actions have menu roles and follow visual order', items.slice(-3).join('|') === 'Copy agent address|Preview for an agent|Open in Search tests', items.join(', '))
   await page.keyboard.press('ArrowDown')
   check('Down enters document actions', await page.locator('.ks-menu__pop button').first().evaluate(el => el === document.activeElement), 'First action')
   await page.keyboard.press('Tab')
@@ -1749,6 +1760,64 @@ async function menuFocus(page: Page) {
   await page.locator('.ks-shortcuts').waitFor({ state: 'detached' })
   await account.and(page.locator(':focus')).waitFor({ timeout: 1500 })
   check('Shortcuts returns focus to account', await account.evaluate(el => el === document.activeElement), 'Account menu')
+}
+
+async function reviewContext(page: Page) {
+  const docs = '**/v1/kb/docs*'
+  await page.route(docs, async route => {
+    const data = await (await route.fetch()).json()
+    data.docs = data.docs.filter((row: { uri: string }) => row.uri !== V2_URI)
+    await route.fulfill({ json: data })
+  })
+  try {
+    await open(page, V1, '[data-testid=supersession-banner]')
+    const reading = page.getByTestId('reading')
+    await reading.getByText(/Superseded by/).first().waitFor()
+    const text = await reading.innerText()
+    check('Unavailable replacement omits its name and jump',
+      text.includes('Superseded by Document outside your view.') && !text.includes('Release Policy v2') &&
+      !text.includes(V2_URI) && !await page.getByTestId('supersession-jump').count(), 'Current version outside access')
+  } finally {
+    await page.unroute(docs)
+  }
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await open(page, '/pods', '[data-testid=reindex-full]')
+    await page.getByTestId('reindex-full').click()
+    const notice = page.getByTestId('day0-quarantine')
+    const warning = await notice.innerText()
+    const health = notice.getByRole('link', { name: 'Health' })
+    check('Held files warning flows as one sentence at ' + width,
+      warning.includes('(quarantined). Health lists held-back files found through broken links.') &&
+      await health.evaluate(link => {
+        const word = document.createRange()
+        word.selectNodeContents(link)
+        return word.getClientRects().length === 1
+      }), warning)
+
+    await open(page, '/proposals', '[data-testid=proposal-item]')
+    const agent = page.getByTestId('proposal-item').filter({ hasText: 'Two Friday' }).first()
+    await agent.click()
+    const detail = page.getByTestId('proposal-detail')
+    await detail.getByText(/Two Friday/).first().waitFor()
+    check('Agent attribution in list and decision at ' + width, await agent.getByTestId('agent-pill').isVisible() &&
+      await detail.getByText('Agent', { exact: true }).isVisible() && (await detail.innerText()).includes('Support bot'), 'Support bot')
+
+    await open(page, V2.replace('/doc/', '/edit/'), '.cm-content')
+    await page.locator('.cm-content').focus()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.insertText('\n\nReview the schedule.')
+    const reason = page.getByTestId('propose-rationale')
+    const send = page.getByTestId('propose-update')
+    await reason.fill('   ')
+    await page.getByText(/No problems found/).first().waitFor()
+    check('Send requires a visible reason at ' + width, await send.isDisabled() &&
+      await page.getByText('Why this change (required)', { exact: true }).isVisible(), 'Whitespace only')
+    await reason.fill('Clarify the schedule')
+    await page.locator('[data-testid=propose-update]:enabled').waitFor()
+    check('A reason enables the clean edit at ' + width, await send.isEnabled(), 'Ready for review')
+  }
 }
 
 async function reviewWarnings(_page: Page, browser: Browser) {
@@ -1823,7 +1892,7 @@ async function reviewWarnings(_page: Page, browser: Browser) {
     })
     check('Removal count precedes the visible comparison', positions.height > 0 && !!positions.comparisonHeight && positions.top !== undefined && positions.bottom <= positions.top, JSON.stringify(positions))
     const archive = (await page.getByTestId('tab-all').innerText()).replace(/\s+/g, ' ').trim()
-    check('All decisions tab names and counts the entire archive', archive === 'All 3', archive)
+    check('All decisions tab names and counts the entire archive', archive === 'All 3' && await page.getByTestId('tab-all').getAttribute('title') === 'All 3', archive)
     await page.route('**/v1/kb/proposals/*/decision', route => route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Already decided' } } }))
     await page.getByRole('button', { name: 'Review several' }).click()
     await page.getByTestId('accept-all-clean').first().click()
@@ -1861,8 +1930,11 @@ async function archivePages(page: Page) {
       await tab.click()
       const rows = await page.getByTestId('proposal-item').evaluateAll(items => items.map(el => el.dataset.status).sort().join())
       const expected = status === 'all' ? 'accepted,declined,withdrawn' : status
+      const count = expected.split(',').length
+      const visible = (await tab.innerText()).replace(/\s/g, '').toLowerCase()
       check('Complete tab matches rows ' + status, rows === expected &&
-        (await tab.innerText()).replace(/\s/g, '').toLowerCase() === status + expected.split(',').length, rows)
+        visible === (status === 'open' || status === 'all' ? status + count : status) &&
+        (await tab.getAttribute('aria-description'))?.toLowerCase() === status + ' ' + count, rows)
     }
   } finally {
     await page.unroute(path)
@@ -2109,6 +2181,7 @@ async function main() {
     watch(page)
     const steps: Array<(page: Page, browser: Browser) => Promise<void>> = [
       reviewWarnings,
+      reviewContext,
       menuFocus,
       archivePages,
       partialSort,

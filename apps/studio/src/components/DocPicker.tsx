@@ -1,5 +1,6 @@
 'use client'
 
+import { Search } from 'lucide-react'
 import { useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@archwayai/ui/ui'
 import { podOf } from '../kb/paths.ts'
@@ -57,7 +58,7 @@ export function DocPicker({ podLabel, suggestions, rows, value, onPick, label, p
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="ks-picker__menu" aria-label={label} data-testid={testId}>
-        <input
+        <div className="ks-tree-search"><Search size={15} aria-hidden /><input
           id={`${id}-input`}
           className="ks-input ks-picker__input"
           role="combobox"
@@ -76,7 +77,7 @@ export function DocPicker({ podLabel, suggestions, rows, value, onPick, label, p
           }}
           onKeyDown={onKey}
           data-testid={testId ? `${testId}-input` : undefined}
-        />
+        /></div>
         {hits.length > 0 ? (
           <ul id={`${id}-list`} className="ks-picker__list" role="listbox" aria-label={label}>
             {hits.map((h, i) => (
@@ -90,7 +91,7 @@ export function DocPicker({ podLabel, suggestions, rows, value, onPick, label, p
                 data-testid={testId ? `${testId}-option` : undefined}
               >
                 <span className="ks-picker__title">{h.row.document.title}</span>
-                <span className="ks-dim ks-picker__uri">{podLabel(podOf(h.row.uri))} · {h.row.document.lane === 'law' ? 'Rule' : 'Evidence'}</span>
+                <span className="ks-dim ks-picker__uri">{podLabel(podOf(h.row.uri))} · {h.row.document.lifecycle === 'superseded' ? 'Replaced' : h.row.document.lane === 'law' ? 'Rule' : 'Evidence'}</span>
               </li>
             ))}
           </ul>

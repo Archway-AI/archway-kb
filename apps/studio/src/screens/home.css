@@ -259,3 +259,14 @@
   .ks-home [data-grouped] [data-phone=value] { align-self: start; font-size: .8125rem; }
 }
 .ks-home [data-grouped] .ks-recent-phone { font-size: .9375rem; font-weight: 600; color: var(--ds-foreground); }
+
+@media (max-width: 48rem) {
+  .ks-home [data-grouped] .ks-recent-phone { border: 0; padding: 0 0 .625rem; }
+  .ks-home [data-grouped] .ks-recent-phone + [data-slot=data-table] { border: 1px solid var(--ds-line); border-radius: .5rem; }
+  .ks-home [data-grouped] [data-phone=value] { align-self: start; white-space: nowrap; }
+}
+
+@media (max-width: 640px) {
+  .ks-home [data-grouped] tr:has([data-testid=burst]) { border-bottom: 1px solid var(--ds-line); }
+  .ks-home [data-grouped] [data-testid=burst][open] summary { border-bottom: 1px solid var(--ds-line); padding-bottom: .625rem; }
+}

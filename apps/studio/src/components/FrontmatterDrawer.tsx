@@ -122,7 +122,7 @@ export function FrontmatterDrawer({
         {values && (
           <div>
             <strong>Who can see it</strong>
-            <p>{visibility(access, collection)}</p>
+            <p className="ks-muted">{visibility(access, collection)}</p>
             {dates.note && <p>{dates.note}</p>}
           </div>
         )}
@@ -135,7 +135,7 @@ export function FrontmatterDrawer({
                 {k === 'type' ? <>
                   <SelectField aria-label="Type" value={custom ? '__custom' : values.type || '*'}
                     onValueChange={value => { setCustom(value === '__custom'); if (value !== '__custom') set('type', value === '*' ? '' : value) }}
-                    options={[{ value: '*', label: 'Default' }, ...[...new Set([...TEMPLATE_TYPES, values.type])].filter(t => t && t !== 'default').map(value => ({value, label:value})), { value:'__custom', label:'Custom…' }]} />
+                    options={[{ value: '*', label: 'Default' }, ...[...new Set([...TEMPLATE_TYPES, values.type])].filter(t => t && t !== 'default').map(value => ({value, label: value.charAt(0).toUpperCase() + value.slice(1)})), { value:'__custom', label:'Custom…' }]} />
                   {custom && <Input aria-label="Custom type" value={values.type} onChange={e => set('type', e.target.value)} />}
                 </> : k === 'answers' ? (
                   <Textarea data-testid="fm-answers" rows={3} placeholder="One question per line" value={values.answers} onChange={e => set(k, e.target.value)} />
