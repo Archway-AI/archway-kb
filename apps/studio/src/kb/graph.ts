@@ -37,12 +37,8 @@ export const degree = (n: Pick<KbVaultGraphNode, 'inbound_count' | 'outbound_cou
 
 export const nodeRadius = (deg: number) => Math.min(14, 3 + 1.6 * Math.sqrt(deg))
 
-/** Theme tokens read at draw time, ordered so neighbours in the list differ most in hue. */
-/**
- * Categorical pod hues, defined in studio.css for light and dark. None is red or amber, so a pod color
- * never reads as a warning or an error.
- */
-export const POD_COLOR_VARS = ['--ks-pod-1', '--ks-pod-2', '--ks-pod-3', '--ks-pod-4', '--ks-pod-5', '--ks-pod-6', '--ks-pod-7', '--ks-pod-8'] as const
+// Collections are identified by name. Use the same ink as the rest of the map.
+export const POD_COLOR_VARS = ['--ds-foreground'] as const
 
 /** Sorted-slug order, so a pod keeps its color whatever order the server lists pods in. */
 export function assignPodColors(slugs: Iterable<string>): Map<string, (typeof POD_COLOR_VARS)[number]> {
@@ -53,10 +49,10 @@ export function assignPodColors(slugs: Iterable<string>): Map<string, (typeof PO
 /** Stroke for each edge kind: law edges heavier, evidence dotted, supersession dashed. */
 export const EDGE_STYLE: Record<EdgeKindValue, { dash: readonly number[]; width: number; alpha: number; label: string }> = {
   governs: { dash: [], width: 1.8, alpha: 0.9, label: 'Governs' },
-  supersedes: { dash: [6, 3], width: 1.5, alpha: 0.9, label: 'Supersedes' },
-  cites: { dash: [], width: 1, alpha: 0.7, label: 'Cites' },
-  evidence: { dash: [2, 3], width: 1.2, alpha: 0.8, label: 'Evidence' },
-  related: { dash: [1, 4], width: 0.8, alpha: 0.55, label: 'Related' },
+  supersedes: { dash: [6, 3], width: 1.5, alpha: 0.9, label: 'Replaces' },
+  cites: { dash: [], width: 1, alpha: 0.7, label: 'Refers to' },
+  evidence: { dash: [2, 3], width: 1.2, alpha: 0.8, label: 'Based on' },
+  related: { dash: [1, 4], width: 0.8, alpha: 0.55, label: 'Links to' },
 }
 
 export function neighborsOf(edges: readonly KbVaultGraphEdge[], uri: string): Set<string> {
@@ -73,7 +69,9 @@ export function findNode(nodes: readonly KbVaultGraphNode[], query: string): KbV
   const q = query.trim().toLowerCase()
   if (!q) return undefined
   const title = (n: KbVaultGraphNode) => n.title.toLowerCase()
-  return nodes.find((n) => title(n) === q || n.uri === q) ?? nodes.find((n) => title(n).startsWith(q)) ?? nodes.find((n) => title(n).includes(q) || n.uri.includes(q))
+  return (
+    nodes.find((n) => title(n) === q || n.uri === q) ?? nodes.find((n) => title(n).startsWith(q)) ?? nodes.find((n) => title(n).includes(q) || n.uri.includes(q))
+  )
 }
 
 /** The highest-degree nodes, which get a label at any zoom. */
@@ -83,7 +81,7 @@ export function hubUris(nodes: readonly KbVaultGraphNode[], max = 12, minDegree 
       .filter((n) => degree(n) >= minDegree)
       .sort((a, b) => degree(b) - degree(a) || a.uri.localeCompare(b.uri))
       .slice(0, max)
-      .map((n) => n.uri),
+      .map((n) => n.uri)
   )
 }
 
@@ -157,7 +155,7 @@ function mulberry32(seed: number) {
 }
 
 /** Seeded positions: each pod gets an anchor on a ring and its nodes scatter around it, from a hash of the URI. */
-export function seedLayout(nodes: readonly Pick<KbVaultGraphNode, 'uri' | 'pod'>[], edges: readonly Pick<KbVaultGraphEdge, 'src_uri' | 'dst_uri'>[]): Layout {
+export function seedLayout(nodes: readonly Pick<KbVaultGraphNode, 'uri' | 'pod'>[], edges: readonly Pick<KbVaultGraphEdge, 'src_uri' | 'dst_uri'>[], focus?: string): Layout {
   const n = nodes.length
   const uris = nodes.map((d) => d.uri)
   const index = new Map(uris.map((u, i) => [u, i]))
@@ -195,11 +193,38 @@ export function seedLayout(nodes: readonly Pick<KbVaultGraphNode, 'uri' | 'pod'>
     L.x[i] = a.x + dist * Math.cos(angle)
     L.y[i] = a.y + dist * Math.sin(angle)
   })
-  const pairs = edges.map((e) => [index.get(e.src_uri), index.get(e.dst_uri)] as const).filter((p): p is readonly [number, number] => p[0] !== undefined && p[1] !== undefined && p[0] !== p[1])
+  if (focus && index.has(focus)) {
+    arrangeFocused(L, focus, false)
+    L.alpha = 0
+  }
+  const pairs = edges
+    .map((e) => [index.get(e.src_uri), index.get(e.dst_uri)] as const)
+    .filter((p): p is readonly [number, number] => p[0] !== undefined && p[1] !== undefined && p[0] !== p[1])
   L.src = Int32Array.from(pairs.map((p) => p[0]))
   L.dst = Int32Array.from(pairs.map((p) => p[1]))
   L.weight = Float64Array.from(pairs.map(([s, t]) => (nodes[s]?.pod === nodes[t]?.pod ? 1 : LAYOUT_PARAMS.crossPodSpring)))
   return L
+}
+
+/** Reserve the centre row for the selected title when three labels cannot fit across. */
+export function arrangeFocused(layout: Layout, focus: string, narrow: boolean) {
+  const neighbours = layout.uris.length - 1
+  const left = Math.ceil(neighbours / 2)
+  let position = 0
+  layout.uris.forEach((uri, i) => {
+    if (uri === focus) {
+      layout.x[i] = layout.y[i] = 0
+      return
+    }
+    const first = position < left
+    const count = first ? left : neighbours - left
+    const row = narrow
+      ? position - left + (first ? 0 : 1)
+      : (first ? position : position - left) - (count - 1) / 2
+    layout.x[i] = (first ? -1 : 1) * (narrow ? 100 : 150)
+    layout.y[i] = row * (narrow ? 54 : 72)
+    position++
+  })
 }
 
 /** One integration step: grid-bounded repulsion, edge springs, pod and center gravity, damping. Returns the energy. */
@@ -337,4 +362,17 @@ export function zoomAt(t: ViewTransform, factor: number, sx: number, sy: number,
   const scale = Math.min(max, Math.max(min, t.scale * factor))
   const k = scale / t.scale
   return { scale, tx: sx - (sx - t.tx) * k, ty: sy - (sy - t.ty) * k }
+}
+
+export function collectionGroups(nodes: readonly KbVaultGraphNode[], label: (slug: string) => string, selected: string | null) {
+  const groups = new Map<string, { name: string; dimmed: boolean; indices: number[] }>()
+  nodes.forEach((node, i) => {
+    let group = groups.get(node.pod)
+    if (!group) {
+      group = { name: label(node.pod), dimmed: !!selected && selected !== node.pod, indices: [] }
+      groups.set(node.pod, group)
+    }
+    group.indices.push(i)
+  })
+  return [...groups.values()]
 }

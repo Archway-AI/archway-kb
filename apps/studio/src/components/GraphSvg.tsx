@@ -1,8 +1,8 @@
 'use client'
 
-import type { KeyboardEvent } from 'react'
+import { useId, type KeyboardEvent } from 'react'
 import { EDGE_STYLE } from '../kb/graph.ts'
-import { CAPTION_PX, LABEL_PX, type GhostReason, type GraphViewModel, type ViewNode } from '../kb/graph-views.ts'
+import { nodeBox, CAPTION_PX, LABEL_PX, type GhostReason, type GraphViewModel, type ViewNode } from '../kb/graph-views.ts'
 import { useStudioAnchor } from '../kb/navigation.tsx'
 
 export const GHOST_LABEL: Record<GhostReason, string> = {
@@ -16,9 +16,7 @@ export interface GraphSvgProps {
   model: GraphViewModel
   /** Where a node links: usually the graph refocused on it. Null leaves it unlinked. */
   hrefFor: (node: ViewNode) => string | null
-  /** Pod slug -> CSS custom property holding its color. */
-  podColors?: ReadonlyMap<string, string>
-  podOf?: (uri: string) => string
+  kindOf?: (uri: string) => string | undefined
   /** True for nodes outside the active highlight set. */
   dimmed?: (node: ViewNode) => boolean
   onExpand?: (sector: string) => void
@@ -36,30 +34,22 @@ const activate = (fn: () => void) => (e: KeyboardEvent) => {
  * One question-shaped graph as SVG. Documents are real links (`<a>` through the Studio anchor, so
  * an embedding host routes them), overflow markers are buttons, and ghosts are labelled images.
  */
-export function GraphSvg({ model, hrefFor, podColors, podOf, dimmed = () => false, onExpand, onFocusNode }: GraphSvgProps) {
+export function GraphSvg({ model, hrefFor, kindOf, dimmed = () => false, onExpand, onFocusNode }: GraphSvgProps) {
+  const arrow = useId()
   const anchor = useStudioAnchor()
   const dim = new Map(model.nodes.map((n) => [n.key, dimmed(n)]))
-  const fill = (n: ViewNode) => {
-    if (n.kind === 'focus') return 'var(--ds-foreground)'
-    const pod = n.uri && podOf ? podOf(n.uri) : ''
-    const v = podColors?.get(pod)
-    return v ? `var(${v})` : 'var(--ds-muted)'
-  }
-
-  const body = (n: ViewNode) => (
-    <>
-      {n.kind === 'ghost' ? (
-        <circle className="ks-gsvg__ghost" cx={n.x} cy={n.y} r={n.r} />
-      ) : n.kind === 'more' ? (
-        <circle className="ks-gsvg__more" cx={n.x} cy={n.y} r={n.r} />
-      ) : (
-        <circle className="ks-gsvg__dot" cx={n.x} cy={n.y} r={n.r} style={{ fill: fill(n) }} />
-      )}
-      <text className={`ks-gsvg__label ks-gsvg__label--${n.kind}`} x={n.lx} y={n.ly} textAnchor={n.anchor} fontSize={n.kind === 'focus' ? LABEL_PX + 1 : LABEL_PX} data-graph-label="">
+  const body = (n: ViewNode) => {
+    const subtitle = n.subtitle ?? (n.kind === 'group' ? `${n.count?.toLocaleString()} documents` : n.uri ? kindOf?.(n.uri) : undefined)
+    const box = nodeBox(n, model.mode)
+    const { x } = box
+    return <>
+      <rect className="ks-gsvg__box" rx={8} {...box} />
+      <text className={`ks-gsvg__label ks-gsvg__label--${n.kind}`} x={x + 14} y={n.y + (subtitle ? -3 : 5)} fontSize={LABEL_PX} data-graph-label="">
         {n.label}
       </text>
+      {subtitle && <text className="ks-gsvg__caption" x={x + 14} y={n.y + 17} fontSize={CAPTION_PX}>{subtitle}</text>}
     </>
-  )
+  }
 
   const node = (n: ViewNode) => {
     const common = { className: 'ks-gsvg__node', 'data-kind': n.kind, 'data-dim': dim.get(n.key) ? 'true' : undefined, 'data-testid': 'graph-node' } as const
@@ -98,28 +88,34 @@ export function GraphSvg({ model, hrefFor, podColors, podOf, dimmed = () => fals
   return (
     <svg className="ks-gsvg" viewBox={`0 0 ${model.svgViewBox.w} ${model.svgViewBox.h}`} width="100%" role="group" aria-label={model.question} data-testid="graph-svg" data-mode={model.mode}>
       <defs>
-        <marker id="ks-gsvg-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M0,0 L8,4 L0,8 z" className="ks-gsvg__arrow" />
+        <marker id={arrow} markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="10" refX="10" refY="5" orient="auto">
+          <path fill="var(--ds-foreground)" d="M0 0 L10 5 L0 10 Z" />
         </marker>
       </defs>
-      <g className="ks-gsvg__edges" aria-hidden="true">
+      <g className="ks-gsvg__edges">
         {model.edges.map((e) => {
           const style = e.kind === 'aggregate' ? null : EDGE_STYLE[e.kind]
           return (
             <path
               key={e.key}
               className={`ks-gsvg__edge${e.ghost ? ' ks-gsvg__edge--ghost' : ''}`}
+              role="img"
+              aria-label={e.sentence}
+              markerEnd={`url(#${arrow})`}
               d={e.d}
               data-kind={e.kind}
               data-dim={dim.get(e.from) || dim.get(e.to) ? 'true' : undefined}
               strokeWidth={e.width ?? style?.width ?? 1}
-              strokeDasharray={e.ghost ? '4 3' : style?.dash.length ? style.dash.join(' ') : undefined}
-              markerEnd={e.kind === 'aggregate' ? undefined : 'url(#ks-gsvg-arrow)'}
+              strokeDasharray={e.ghost || e.crossCollection || e.kind === 'supersedes' ? '4 3' : undefined}
             />
           )
         })}
       </g>
       <g className="ks-gsvg__captions" aria-hidden="true">
+        {model.mode === 'neighbourhood' && model.svgViewBox.w > 390 && <>
+          <text x={26} y={26}>Links to this</text>
+          <text x={882} y={26}>This links to</text>
+        </>}
         {model.captions.map((c) => (
           <text key={c.key} className="ks-gsvg__caption" x={c.x} y={c.y} textAnchor={c.anchor} fontSize={CAPTION_PX} data-graph-caption="">
             {c.text}

@@ -21,16 +21,10 @@ export function telemetrySince(window: TelemetryWindow, now: number): string {
   return new Date(now - days * 86_400_000).toISOString()
 }
 
-/** `New document from this question`: the title and the first `answers:` entry are the question. */
-export function newDocFromQuestionHref(query: string): string {
-  const q = encodeURIComponent(query)
-  return `/new?title=${q}&answer=${q}`
-}
-
 /** `?title=` and `?answer=` from a /new link, trimmed; an empty answer adds nothing. */
-export function newDocPrefill(search: URLSearchParams): { title: string; answers: string[] } {
-  const title = (search.get('title') ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
-  const answer = (search.get('answer') ?? '').trim().slice(0, 300)
+export function newDocPrefill(search: URLSearchParams, question?: string): { title: string; answers: string[] } {
+  const title = (question ?? search.get('title') ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  const answer = (question ?? search.get('answer') ?? '').trim().slice(0, 300)
   return { title, answers: answer ? [answer] : [] }
 }
 
@@ -42,7 +36,7 @@ export const DEADWOOD_HEALTH_HREF = '/health?queue=orphans'
 /** Null when every recorded chunk resolved; else the honest count. */
 export function resolvedNote(event: { hit_count: number; sections: readonly unknown[] }): string | null {
   if (event.sections.length >= event.hit_count) return null
-  return `Resolved ${event.sections.length} of ${event.hit_count} chunks (rebuilt since, or outside your view)`
+  return `Resolved ${event.sections.length} visible sections. Other sections may have changed or be outside your view.`
 }
 
 /** A count or latency that may be unknown: never `0` for unknown. */

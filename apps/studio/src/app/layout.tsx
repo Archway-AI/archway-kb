@@ -3,11 +3,12 @@ import type { ReactNode } from 'react'
 import '@fontsource/instrument-sans/400.css'
 import '@fontsource/instrument-sans/500.css'
 import '@fontsource/instrument-sans/600.css'
-import '@fontsource/instrument-serif/400.css'
 import '@fontsource/geist-mono/400.css'
-import '@archwayai/docs-ui/styles.css'
+import '@archwayai/ui/shell.css'
 import '@archwayai/ui/styles.css'
+import './parts.css'
 import './studio.css'
+import { Demo } from '../components/Demo.tsx'
 import { StudioRoot } from '../workspace/StudioRoot.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import { THEME_INIT_SCRIPT } from '../kb/theme.ts'
@@ -31,7 +32,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <StudioRoot>
-          <StudioShell>{children}</StudioShell>
+          <Demo value={process.env.KB_STUDIO_DEMO === '1'}>
+            <StudioShell>{children}</StudioShell>
+          </Demo>
         </StudioRoot>
       </body>
     </html>

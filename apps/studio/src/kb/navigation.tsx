@@ -25,7 +25,11 @@ const NavigationContext = createContext<StudioNavigation | null>(null)
  * Query-only updates (filters, scope) go through the History API: the App Router keeps
  * useSearchParams in sync with it and skips a server round trip.
  */
-const replaceUrl = (url: string) => window.history.replaceState(null, '', url)
+function replaceUrl(url: string, router: ReturnType<typeof useRouter>) {
+  // Native replacement preserves Next's saved search, including a legacy question.
+  if (new URLSearchParams(window.location.search).has('q')) router.replace(url, { scroll: false })
+  else window.history.replaceState(null, '', url)
+}
 
 const joinBase = (base: string) => {
   const b = base.replace(/\/+$/, '')
@@ -46,7 +50,7 @@ export function NextNavigation({ linkBase = '', children }: { linkBase?: string;
       search: new URLSearchParams(query),
       href,
       mode: 'next',
-      navigate: (path, opts) => (opts?.replace ? replaceUrl(href(path)) : router.push(href(path))),
+      navigate: (path, opts) => (opts?.replace ? replaceUrl(href(path), router) : router.push(href(path))),
     }
   }, [pathname, query, router, linkBase])
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>
@@ -66,7 +70,12 @@ export function HostNavigation({
   linkBase?: string
   children: ReactNode
 }) {
-  if (!navigate) return <HostNextNavigation pathname={pathname} search={search} linkBase={linkBase}>{children}</HostNextNavigation>
+  if (!navigate)
+    return (
+      <HostNextNavigation pathname={pathname} search={search} linkBase={linkBase}>
+        {children}
+      </HostNextNavigation>
+    )
   return (
     <HostValue pathname={pathname} search={search} linkBase={linkBase} navigate={navigate}>
       {children}
@@ -92,7 +101,7 @@ function HostNextNavigation({ pathname, search, linkBase, children }: { pathname
       search: new URLSearchParams(search),
       href,
       mode: 'next',
-      navigate: (path, opts) => (opts?.replace ? replaceUrl(href(path)) : router.push(href(path))),
+      navigate: (path, opts) => (opts?.replace ? replaceUrl(href(path), router) : router.push(href(path))),
     }
   }, [pathname, search, router, linkBase])
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>
@@ -102,7 +111,17 @@ const FALLBACK: StudioNavigation = { pathname: '/', search: new URLSearchParams(
 
 /** Outside a provider (unit tests that render one component) navigation is inert. */
 export function useStudioNavigation(): StudioNavigation {
-  return useContext(NavigationContext) ?? FALLBACK
+  const nav = useContext(NavigationContext) ?? FALLBACK
+  return useMemo(
+    () => ({
+      ...nav,
+      navigate: (path: string, opts?: NavigateOptions) => {
+        const go = () => nav.navigate(path, opts)
+        if (opts?.replace || typeof window === 'undefined' || window.dispatchEvent(new CustomEvent('knowledge-leave', { cancelable: true, detail: go }))) go()
+      },
+    }),
+    [nav]
+  )
 }
 
 export function useStudioNavigate(): HostNavigate {
@@ -153,7 +172,15 @@ export function StudioLink({ href, onClick, children, ...rest }: AnchorHTMLAttri
     )
   }
   return (
-    <Link {...rest} href={full} onClick={onClick}>
+    <Link
+      {...rest}
+      href={full}
+      onClick={onClick}
+      onNavigate={(event) => {
+        event.preventDefault()
+        nav.navigate(href)
+      }}
+    >
       {children}
     </Link>
   )

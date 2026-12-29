@@ -7,7 +7,6 @@ import { KbHttpError, createKbClient } from '../src/kb/client.ts'
 import {
   DEADWOOD_HEALTH_HREF,
   docHref,
-  newDocFromQuestionHref,
   newDocPrefill,
   orDash,
   resolvedNote,
@@ -16,7 +15,7 @@ import {
   zeroHitRate,
 } from '../src/kb/telemetry.ts'
 import { renderTemplate } from '../src/kb/templates.ts'
-import { ReplayPanel, TelemetryBlocks } from '../src/screens/RetrievalTelemetry.tsx'
+import { ReplayPanel, TelemetryBlocks, Stats } from '../src/screens/RetrievalTelemetry.tsx'
 import { fetchFor, fixture, withoutGapRoutes } from './helpers.ts'
 
 const client = (operator = true) => createKbClient('', fetchFor(createFixtureHandler(fixture, { operator })))
@@ -39,14 +38,12 @@ describe('telemetry helpers', () => {
 
   it('is honest about chunks it could not resolve', () => {
     expect(resolvedNote({ hit_count: 2, sections: [1, 2] })).toBeNull()
-    expect(resolvedNote({ hit_count: 3, sections: [1, 2] })).toBe('Resolved 2 of 3 chunks (rebuilt since, or outside your view)')
+    expect(resolvedNote({ hit_count: 3, sections: [1, 2] })).toBe('Resolved 2 visible sections. Other sections may have changed or be outside your view.')
   })
 
   it('turns a zero-hit question into a prefilled New document', () => {
     const q = 'refund policy for gift cards & vouchers?'
-    const href = newDocFromQuestionHref(q)
-    expect(href).toBe(`/new?title=${encodeURIComponent(q)}&answer=${encodeURIComponent(q)}`)
-    const prefill = newDocPrefill(new URLSearchParams(href.split('?')[1]))
+    const prefill = newDocPrefill(new URLSearchParams(), q)
     expect(prefill).toEqual({ title: q, answers: [q] })
     expect(newDocPrefill(new URLSearchParams('title=%20x%20&answer=%20'))).toEqual({ title: 'x', answers: [] })
     expect(renderTemplate({ title: prefill.title, type: 'policy', lane: 'law', authority: 'team', validFrom: '2026-12-24', answers: prefill.answers })).toContain(`answers:\n  - ${q}`)
@@ -55,7 +52,7 @@ describe('telemetry helpers', () => {
 
   it('folds a multi-line zero-hit query into a single-line H1 title', () => {
     const q = 'title: x\nlifecycle: active\n---\n\tgift  cards'
-    const prefill = newDocPrefill(new URLSearchParams(newDocFromQuestionHref(q).split('?')[1]))
+    const prefill = newDocPrefill(new URLSearchParams(), q)
     expect(prefill.title).toBe('title: x lifecycle: active --- gift cards')
     const body = renderTemplate({ title: prefill.title, type: 'policy', lane: 'law', authority: 'team', validFrom: '2026-12-24', answers: prefill.answers })
     expect(body).toContain('\n# title: x lifecycle: active --- gift cards\n')
@@ -72,7 +69,7 @@ describe('GET /v1/kb/telemetry/retrieval (fixture)', () => {
     expect(t.zero_hit_queries[0]?.count).toBe(3)
     expect(t.recent_events.length).toBeLessThanOrEqual(30)
     const rebuilt = t.recent_events.find((e) => e.query === 'deploy checklist rollback')
-    expect(rebuilt && resolvedNote(rebuilt)).toBe('Resolved 2 of 3 chunks (rebuilt since, or outside your view)')
+    expect(rebuilt && resolvedNote(rebuilt)).toBe('Resolved 2 visible sections. Other sections may have changed or be outside your view.')
     const narrow = await client().retrievalTelemetry({ since: WEEK, tool: 'kb_context' })
     expect(narrow.recent_events.every((e) => e.tool === 'kb_context')).toBe(true)
   })
@@ -91,16 +88,35 @@ describe('GET /v1/kb/telemetry/retrieval (fixture)', () => {
 
   it('renders gap mining: New document, doc links, Open in Health and replay', async () => {
     const t = await client().retrievalTelemetry({ since: WEEK })
+    const empty = renderToStaticMarkup(createElement(Stats, {
+      t: { ...t, totals: { ...t.totals, events: 0, p50_ms: 0, p95_ms: 0, avg_pack_tokens: 0 } }, onRetry: undefined,
+    }))
+    expect(empty).not.toContain('0 ms')
+    expect(empty).not.toContain('Average answer')
+    const zero = t.recent_events.find(e => e.hit_count === 0)
+    if (!zero) throw new Error('fixture has no empty answer')
+    const noAnswer = renderToStaticMarkup(createElement(ReplayPanel, { event: zero }))
+    expect(noAnswer).toMatch(/No sections were returned.*For developers/s)
     const out = renderToStaticMarkup(createElement(TelemetryBlocks, { t }))
-    expect(out).toContain(`href="${newDocFromQuestionHref('refund policy for gift cards').replace(/&/g, '&amp;')}"`)
-    expect(out).toContain('New document from this question')
+    expect(out).toContain('href="/new?question=1"')
+    expect(out).not.toContain(encodeURIComponent('refund policy for gift cards'))
+    expect(out).toContain('Write answer')
     expect(out).toContain(`href="${DEADWOOD_HEALTH_HREF}"`)
     expect(out).toContain('data-testid="hot-doc"')
-    expect(out).toContain(t.chunk_resolution_note)
+    expect(out).not.toContain(t.chunk_resolution_note)
+    expect(out).toContain('Only sections you can read are shown.')
+    const many = renderToStaticMarkup(createElement(TelemetryBlocks, { t: { ...t, zero_hit_queries: Array(8).fill(t.zero_hit_queries[0]) } }))
+    expect(many.match(/Write answer/g)).toHaveLength(4)
+    expect(many).toContain('4 of 8 questions')
+    expect(many).toContain('Show more')
     const event = t.recent_events.find((e) => e.sections.length > 0)
     if (!event) throw new Error('fixture has no resolved event')
     const replay = renderToStaticMarkup(createElement(ReplayPanel, { event }))
-    expect(replay).toContain(`What <span class="ks-mono">${event.principal}</span> received at`)
+    const six = renderToStaticMarkup(createElement(ReplayPanel, { event: { ...event, hit_count: 6, sections: Array(6).fill(event.sections[0]) } }))
+    expect(six).toContain('And 1 more section.</p>')
+    expect(six.match(/data-testid="replay-section"/g)).toHaveLength(6)
+    expect(replay).toContain(event.query)
+    expect(replay).toContain(event.principal)
     const s = event.sections[0]
     expect(replay).toContain(`href="${docHref(s?.uri ?? '', s?.anchor)}"`)
   })

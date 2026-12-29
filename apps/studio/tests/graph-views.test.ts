@@ -12,6 +12,8 @@ import {
   lineageChain,
   lineageView,
   neighbourhoodView,
+  phoneGraph,
+  nodeBox,
   overviewView,
   parseSet,
   pathView,
@@ -119,8 +121,10 @@ describe('neighbourhood', () => {
     expectClean(m)
     expect(m.nodes[0]?.kind).toBe('focus')
     const verbs = m.captions.map((c) => c.text)
-    expect(verbs).toContain('← governs')
-    expect(verbs).toContain('related →')
+    expect(m.captions.length).toBe(m.edges.length)
+    expect(m.nodes[0]?.subtitle).toMatch(/active/)
+    expect(verbs).toContain('Governs this')
+    expect(verbs).toContain('This links to it')
     expect(m.listModel.kind).toBe('neighbourhood')
   })
 
@@ -131,7 +135,7 @@ describe('neighbourhood', () => {
     expect(m.overflow.length).toBeGreaterThan(0)
     expect(m.nodes.some((n) => n.kind === 'more' && n.expand)).toBe(true)
     // At most four verb lanes per side.
-    for (const side of ['←', '→']) expect(m.captions.filter((c) => c.text.includes(side)).length).toBeLessThanOrEqual(4)
+    for (const side of ['in', 'out']) expect(new Set(m.captions.filter((c) => c.key.startsWith('cap:' + side + ':')).map(c => c.text)).size).toBeLessThanOrEqual(4)
     // The List twin keeps every neighbour.
     const listed = m.listModel.kind === 'neighbourhood' ? m.listModel.groups.reduce((s, g) => s + g.rows.length, 0) : 0
     expect(listed).toBe(new Set(big.edges.filter((e) => e.src_uri === hub.uri || e.dst_uri === hub.uri).map((e) => `${e.src_uri === hub.uri ? 'out' : 'in'}:${e.kind}:${e.src_uri === hub.uri ? e.dst_uri : e.src_uri}`)).size)
@@ -178,6 +182,7 @@ describe('impact', () => {
   it('follows inbound governs, cites and evidence on the fixture', () => {
     const m = impactView({ focus: fxByUri.get(V2) as GNode, byUri: fxByUri, edges: fx.edges, depth: 2 })
     expectClean(m)
+    if (m.listModel.kind === 'impact') expect(m.listModel.rows.find(r => r.depth === 1)?.parent?.uri).toBe(V2)
     const uris = m.listModel.kind === 'impact' ? m.listModel.rows.map((r) => r.ref?.uri) : []
     expect(uris).toContain('pod://archway/law/runbooks/deploy-checklist.md')
     expect(uris).toContain('pod://archway/law/decisions/adr-release-freeze.md')
@@ -188,11 +193,24 @@ describe('impact', () => {
 describe('lineage', () => {
   const doc = (id: string, over: Partial<LineageDoc>): LineageDoc => ({ id, uri: `pod://archway/law/${id}.md`, title: id.toUpperCase(), supersedes: null, superseded_by: null, valid_from: null, lifecycle: 'active', ...over })
 
+  it('dates replacements by their end and active versions by their start', () => {
+    const start = '2026-04-02T00:00:00Z'
+    const end = '2026-07-06T00:00:00Z'
+    const old = doc('old', { lifecycle: 'superseded', valid_from: start, valid_until: end, superseded_by: 'new' })
+    const current = doc('new', { supersedes: 'old', valid_from: end })
+    const chain = new Map([['old', old], ['new', current]])
+    expect(lineageView('old', chain).nodes.map(node => node.subtitle)).toEqual(['Replaced 6 Jul 2026', 'In force since 6 Jul 2026'])
+    chain.set('old', { ...old, valid_until: null })
+    expect(lineageView('new', chain).nodes[0]?.subtitle).toBe('Replaced')
+  })
+
   it('orders the fixture chain oldest first', () => {
     const byId = new Map(fixture.docs.map((d) => [d.meta.id, { id: d.meta.id, uri: d.uri, title: d.meta.title, supersedes: d.meta.supersedes, superseded_by: d.meta.superseded_by, valid_from: d.meta.valid_from, lifecycle: d.meta.lifecycle }]))
     const v2 = fixture.byUri.get(V2)?.meta.id as string
     const m = lineageView(v2, byId)
     expectClean(m)
+    expect(m.edges[0]).toMatchObject({ from: m.nodes[0]?.key, to: m.nodes[1]?.key, sentence: 'Release Policy v1 is replaced by Release Policy v2.' })
+    expect(m.captions[0]?.text).toBe('replaced by')
     expect(m.listModel.kind === 'lineage' && m.listModel.rows.map((r) => r.ref.title)).toEqual(['Release Policy v1', 'Release Policy v2'])
   })
 
@@ -218,6 +236,19 @@ describe('lineage', () => {
 })
 
 describe('path', () => {
+  it('shares endpoints across routes and names the parent of an indirect dependency', () => {
+    const from = { uri: 'a', title: 'Start' }
+    const to = { uri: 'd', title: 'End' }
+    const byUri = new Map([from, to, { uri: 'b', title: 'North' }, { uri: 'c', title: 'South' }].map(n => [n.uri, n]))
+    const edges: GEdge[] = ['ab', 'bd', 'ac', 'cd'].map(pair => ({ src_uri: pair[0]!, dst_uri: pair[1]!, kind: 'cites' }))
+    const graph = pathView({ from, to, byUri, edges })
+    expect(graph.nodes.map(n => n.uri).sort()).toEqual(['a', 'b', 'c', 'd'])
+    expect(graph.edges).toHaveLength(4)
+    expectClean(graph)
+    const dependencies = impactView({ focus: to, byUri, edges, depth: 2 })
+    expect(dependencies.nodes.find(n => n.uri === 'a')?.subtitle).toMatch(/^Through (North|South)$/)
+  })
+
   it('returns at most three routes of at most five links, deterministically', () => {
     const from = big.nodes[100] as KbVaultGraphNode
     const to = big.nodes[900] as KbVaultGraphNode
@@ -236,7 +267,7 @@ describe('path', () => {
     expect([...lengths].sort((x, y) => x - y)).toEqual(lengths)
     const m = pathView({ from, to, byUri: big.byUri, edges: big.edges })
     expectClean(m)
-    expect(m.captions.some((c) => c.text.includes('→') || c.text.includes('←'))).toBe(true)
+    expect(m.captions.some((c) => c.text.includes('this') || c.text.includes('This'))).toBe(true)
   })
 
   it('finds the fixture route through a shared neighbour and shows the verbs', () => {
@@ -254,8 +285,56 @@ describe('path', () => {
 })
 
 describe('overview', () => {
-  it('aggregates pods and types into a collision-free arc diagram and matrix', () => {
-    for (const group of ['pods', 'types'] as const) {
+  it('separates the same type in different collections and marks cross-collection links', () => {
+    const nodes = big.nodes.slice(0, 3).map((n, i) => ({
+      ...n, pod: i === 2 ? 'shared' : 'acme', doc_type: i === 1 ? 'runbook' : 'policy',
+    }))
+    const edges = nodes.slice(1).map(n => ({ ...big.edges[0]!, src_uri: nodes[0]!.uri, dst_uri: n.uri }))
+    const view = overviewView({ nodes, edges, group: 'collection-type' })
+    expect(view.nodes.map(n => n.label).sort()).toEqual(['acme policy', 'acme runbook', 'shared policy'])
+    expect(view.edges.filter(e => e.crossCollection)).toHaveLength(1)
+  })
+
+  it('keeps small collection groups together across three columns with a vertical link', () => {
+    const nodes = big.nodes.slice(0, 6).map((n, i) => ({
+      ...n, pod: i < 4 ? 'acme' : 'shared', doc_type: 'type-' + i,
+    }))
+    const edges = [[0, 2], [1, 2], [1, 3], [2, 5], [4, 5]].map(([a, b]) => ({
+      ...big.edges[0]!, src_uri: nodes[a!]!.uri, dst_uri: nodes[b!]!.uri,
+    }))
+    const view = overviewView({ nodes, edges, group: 'collection-type' })
+    expectClean(view)
+    expect(new Set(view.nodes.map(n => n.x)).size).toBe(3)
+    const phone = overviewView({ nodes, edges, group: 'collection-type', narrow: true })
+    expect(phone.svgViewBox.w).toBeLessThanOrEqual(390)
+    if (phone.listModel.kind !== 'overview') throw new Error('wrong list')
+    expect(phone.listModel.groups).toHaveLength(nodes.length)
+    expect(phone.listModel.matrix.flat().reduce((a, b) => a + b)).toBe(edges.length)
+    expect(view.edges.some(edge => edge.d.includes('V'))).toBe(true)
+    expect(view.edges.filter(edge => edge.crossCollection)).toHaveLength(1)
+  })
+
+  it('separates outgoing links by source on dense collection and type maps', () => {
+    const nodes = big.nodes.slice(0, 24).map((n, i) => ({ ...n, pod: 'acme', doc_type: 'type-' + i }))
+    const edges = nodes.flatMap(a => nodes.filter(b => b !== a).map(b => ({
+      ...big.edges[0]!, src_uri: a.uri, dst_uri: b.uri,
+    })))
+    for (const narrow of [false, true]) {
+      for (const source of ['acme/type-0', 'acme/type-17']) {
+        const view = overviewView({ nodes, edges, group: 'collection-type', source, narrow })
+        expectClean(view)
+        expect(view.nodes).toHaveLength(24)
+        expect(view.edges).toHaveLength(23)
+        expect(view.edges.every(edge => edge.from === 'g:' + source)).toBe(true)
+        expect(view.captions).toHaveLength(23)
+        if (view.listModel.kind !== 'overview') throw new Error('wrong list')
+        expect(view.listModel.matrix.flat().reduce((a, b) => a + b)).toBe(edges.length)
+      }
+    }
+  })
+
+  it('aggregates pods and types into a collision-free box diagram and matrix', () => {
+    for (const group of ['pods', 'types', 'collection-type'] as const) {
       for (const g of [big, fx]) {
         const m = overviewView({ nodes: g.nodes, edges: g.edges, group })
         expectClean(m)
@@ -343,4 +422,18 @@ describe('highlight sets', () => {
     expect(parseSet('nope')).toBeNull()
     expect(parseSet(null)).toBeNull()
   })
+})
+
+it('keeps all neighbours, labels and links inside the phone map', () => {
+  const desktop = neighbourhoodView({ focus: fxByUri.get(V2) as GNode, byUri: fxByUri, edges: fx.edges })
+  const phone = phoneGraph(desktop)
+  expect(phone.nodes.map(n => n.key)).toEqual(desktop.nodes.map(n => n.key))
+  expect(phone.edges.map(e => e.sentence)).toEqual(desktop.edges.map(e => e.sentence))
+  expect(phone.svgViewBox.w).toBeLessThanOrEqual(390)
+  for (const n of phone.nodes) {
+    const box = nodeBox(n, phone.mode)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(phone.svgViewBox.w)
+    expect(box.y + box.height).toBeLessThanOrEqual(phone.svgViewBox.h)
+  }
 })

@@ -56,7 +56,7 @@ function rng(seed: number) {
 
 const POD_SPECS = [
   { slug: 'archway', kind: 'primary', title: 'Archway', description: 'Company operations', group: null, count: 800, scopes: ['company', 'company', 'team:archway', 'team:forge'] },
-  { slug: 'client-alpha', kind: 'shared', title: 'Client Alpha', description: 'Shared client pod', group: 'Clients', count: 300, scopes: ['team:client-alpha'] },
+  { slug: 'client-alpha', kind: 'shared', title: 'Client Alpha', description: 'Shared client collection', group: 'Clients', count: 300, scopes: ['team:client-alpha'] },
   { slug: 'client-beta', kind: 'shared', title: 'Client Beta', description: '', group: 'Clients', count: 250, scopes: ['team:client-beta'] },
   { slug: 'personal-operator', kind: 'personal', title: 'Personal (Operator)', description: '', group: null, count: 150, scopes: ['personal:operator'] },
 ] as const

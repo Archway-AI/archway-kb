@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createKbClient } from '../src/kb/client.ts'
 import {
+  collectionGroups,
   ALL_EDGE_KINDS,
   POD_COLOR_VARS,
   SETTLE_THRESHOLD,
+  arrangeFocused,
   assignPodColors,
   filterGraph,
   findNode,
@@ -91,13 +93,22 @@ describe('pod colors', () => {
     const one = assignPodColors(['globex', 'acme', 'northstar-cdp', 'acme'])
     const two = assignPodColors(['northstar-cdp', 'globex', 'acme'])
     expect([...one]).toEqual([...two])
-    expect(one.get('acme')).toBe('--ks-pod-1')
-    expect(new Set(one.values()).size).toBe(3)
+    expect(one.get('acme')).toBe('--ds-foreground')
+    const groups = collectionGroups(
+      [node('acme', 'one'), node('globex', 'two'), node('acme', 'three')],
+      (slug) => (slug === 'acme' ? 'Policies' : 'Operations'),
+      'acme'
+    )
+    expect(groups).toEqual([
+      { name: 'Policies', indices: [0, 2], dimmed: false },
+      { name: 'Operations', indices: [1], dimmed: true },
+    ])
+    expect(one.size).toBe(3)
   })
 
-  it('only uses --ks-pod-* tokens and cycles past the palette', () => {
+  it('only uses shared tokens and cycles past the palette', () => {
     const many = assignPodColors(Array.from({ length: POD_COLOR_VARS.length + 2 }, (_, i) => `pod-${String(i).padStart(2, '0')}`))
-    expect([...many.values()].every((v) => v.startsWith('--ks-pod-'))).toBe(true)
+    expect([...many.values()].every((v) => v.startsWith('--ds-'))).toBe(true)
     expect(many.get('pod-00')).toBe(many.get(`pod-${String(POD_COLOR_VARS.length).padStart(2, '0')}`))
   })
 })
@@ -151,4 +162,24 @@ describe('force layout', () => {
     expect(z.scale).toBeCloseTo(t.scale * 2)
     expect((100 - z.tx) / z.scale).toBeCloseTo((100 - t.tx) / t.scale)
   })
+})
+
+it('spreads direct neighbours on both sides of the selected document', () => {
+  const nodes = ['focus', 'a', 'b', 'c', 'd'].map(uri => ({ uri, pod: 'acme' }))
+  const layout = seedLayout(nodes, [], 'focus')
+  expect(layout.x[0]).toBe(0)
+  expect(layout.y[0]).toBe(0)
+  expect(new Set(layout.x.slice(1)).size).toBe(2)
+  expect(new Set(layout.y.slice(1)).size).toBe(2)
+})
+
+it('leaves room around a focused title on narrow maps', () => {
+  const nodes = ['focus', 'a', 'b', 'c', 'd', 'e', 'f'].map(uri => ({ uri, pod: 'acme' }))
+  const layout = seedLayout(nodes, [], 'focus')
+  arrangeFocused(layout, 'focus', true)
+  const { scale } = fitTransform(layout, 350, 520, undefined, 64)
+  const ordered = Array.from(layout.y).sort((a, b) => a - b)
+  for (const [i, y] of ordered.entries()) {
+    if (i) expect((y - ordered[i - 1]!) * scale).toBeGreaterThan(36)
+  }
 })

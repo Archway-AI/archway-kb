@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, type RefObject } from 'react'
 import {
+  arrangeFocused,
+  collectionGroups,
   EDGE_STYLE,
   SETTLE_THRESHOLD,
   degree,
@@ -16,7 +18,7 @@ import {
   type ViewTransform,
 } from '../kb/graph.ts'
 import type { KbVaultGraphEdge, KbVaultGraphNode } from '../kb/gaps.ts'
-import { placeCanvasLabels, type LabelCandidate } from '../kb/graph-views.ts'
+import { placeCanvasLabels, type LabelCandidate, type PlacedLabel } from '../kb/graph-views.ts'
 
 export interface GraphCanvasApi {
   zoomIn: () => void
@@ -34,7 +36,9 @@ export interface LinkGraphCanvasProps {
   nodes: readonly KbVaultGraphNode[]
   edges: readonly KbVaultGraphEdge[]
   /** Pod slug -> CSS custom property holding its color. */
-  podColors: ReadonlyMap<string, string>
+  collection: string | null
+  label: (slug: string) => string
+  focusedUri?: string | undefined
   selected: string | null
   /** Nodes to emphasise; everything else dims. Null emphasises nothing. */
   highlight: ReadonlySet<string> | null
@@ -64,7 +68,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
   const hoverRef = useRef(-1)
   const rafRef = useRef(0)
   const drawQueuedRef = useRef(0)
-  const actionsRef = useRef<{ draw: () => void; kick: () => void; applyFollow: () => void } | null>(null)
+  const actionsRef = useRef<{ draw: () => void; paint: () => void; kick: () => void; applyFollow: () => void } | null>(null)
 
   useEffect(() => {
     propsRef.current = props
@@ -91,9 +95,12 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       const f = followRef.current
       const { w, h } = sizeRef.current
       if (!L || !f || w === 0) return
+      const focus = propsRef.current.focusedUri
+      if (focus && L.index.has(focus)) arrangeFocused(L, focus, w < 520)
       viewRef.current = f.mode === 'all' ? fitTransform(L, w, h) : fitTransform(L, w, h, f.ids, 64, 2.2)
     }
 
+    let focusedLabels: PlacedLabel[] = []
     const draw = () => {
       const L = layoutRef.current
       const { w, h } = sizeRef.current
@@ -106,18 +113,14 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
       const fg = token('--ds-foreground', 'CanvasText')
       const edgeColor = token('--ds-line-strong', 'GrayText')
-      const ring = token('--ds-card', 'Canvas')
       const danger = token('--ds-danger', 'red')
-      const accent = token('--ds-accent', 'Highlight')
       const labelBg = token('--ds-card', 'Canvas')
-      const podColor = new Map<string, string>()
-      for (const [slug, v] of p.podColors) podColor.set(slug, token(v, accent))
       const font = css.fontFamily || 'sans-serif'
       const { scale: s, tx, ty } = viewRef.current
       const nodes = nodeIndexRef.current
       const hl = p.highlight
       const selected = p.selected ? (L.index.get(p.selected) ?? -1) : -1
-      const isLit = (i: number) => !hl || hl.has(L.uris[i] as string)
+      const isLit = (i: number) => (!p.collection || nodes[i]?.pod === p.collection) && (!hl || hl.has(L.uris[i] as string))
 
       ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * tx, dpr * ty)
       ctx.lineCap = 'round'
@@ -146,7 +149,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
             const d = Math.hypot(x2 - x1, y2 - y1) || 1
             const ux = (x2 - x1) / d
             const uy = (y2 - y1) / d
-            const tip = (screenRadius(b) + 1.5) / s
+            const tip = (p.focusedUri ? Math.min(88 / Math.abs(ux), 25 / Math.abs(uy), d * s / 2) : screenRadius(b) + 1.5) / s
             const ex = x2 - ux * tip
             const ey = y2 - uy * tip
             ctx.moveTo(x1, y1)
@@ -175,16 +178,17 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
         const r = screenRadius(i) / s
         ctx.globalAlpha = lit ? 1 : 0.18
         ctx.beginPath()
-        ctx.arc(L.x[i] as number, L.y[i] as number, r, 0, 2 * Math.PI)
-        ctx.fillStyle = podColor.get(n.pod) ?? accent
+        const box = (radius: number) => ctx.rect((L.x[i] as number) - radius, (L.y[i] as number) - radius, 2 * radius, 2 * radius)
+        box(r)
+        ctx.fillStyle = labelBg
         ctx.fill()
         ctx.lineWidth = 1.25 / s
-        ctx.strokeStyle = ring
+        ctx.strokeStyle = edgeColor
         ctx.stroke()
         if (p.highlightOrphans && p.orphans.has(n.uri)) {
           ctx.globalAlpha = 1
           ctx.beginPath()
-          ctx.arc(L.x[i] as number, L.y[i] as number, r + 3 / s, 0, 2 * Math.PI)
+          box(r + 3 / s)
           ctx.lineWidth = 2 / s
           ctx.strokeStyle = danger
           ctx.stroke()
@@ -192,7 +196,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
         if (i === selected || i === hoverRef.current) {
           ctx.globalAlpha = 1
           ctx.beginPath()
-          ctx.arc(L.x[i] as number, L.y[i] as number, r + 2.5 / s, 0, 2 * Math.PI)
+          box(r + 2.5 / s)
           ctx.lineWidth = 2.25 / s
           ctx.strokeStyle = fg
           ctx.stroke()
@@ -206,11 +210,12 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
         const i = L.index.get(u)
         if (i !== undefined && isLit(i)) labelled.add(i)
       }
-      if (hl && hl.size <= 40) for (const u of hl) {
-        const i = L.index.get(u)
-        if (i !== undefined) labelled.add(i)
-      }
-      if (s >= 1.4) {
+      if (hl && hl.size <= 40)
+        for (const u of hl) {
+          const i = L.index.get(u)
+          if (i !== undefined) labelled.add(i)
+        }
+      if (p.focusedUri || s >= 1.4) {
         for (let i = 0; i < L.uris.length && labelled.size < LABEL_LIMIT; i++) {
           const sx = (L.x[i] as number) * s + tx
           const sy = (L.y[i] as number) * s + ty
@@ -222,21 +227,27 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       // Selected, then hovered, then hubs, then degree: a label is drawn only where it clears the
       // ones already placed, so labels never overlap at any zoom.
       const hubIdx = new Set([...p.hubs].map((u) => L.index.get(u)).filter((i): i is number => i !== undefined))
-      const fontFor = (px: number) => `${px >= 13 ? 600 : 500} ${px}px ${font}`
+      const fontFor = (px: number) => `400 ${px}px ${font}`
       const candidates: LabelCandidate[] = []
+      const groups = p.focusedUri ? [] : collectionGroups(nodes, p.label, p.collection)
+      groups.forEach(({ name, indices }, j) => {
+        const mean = (coords: Float64Array | Float32Array | number[]) => indices.reduce((sum, i) => sum + (coords[i] ?? 0), 0) / indices.length
+        candidates.push({ key: -1 - j, x: mean(L.x) * s + tx, y: mean(L.y) * s + ty, text: name, px: 14, priority: 2.5e9, pin: true })
+      })
       for (const i of labelled) {
         const n = nodes[i]
         if (!n) continue
         const strong = i === selected || i === hoverRef.current
-        const px = strong ? 13 : 11.5
+        const px = strong || p.focusedUri ? 13 : 11.5
         candidates.push({
           key: i,
           x: (L.x[i] as number) * s + tx,
-          y: (L.y[i] as number) * s + ty - screenRadius(i) - 6,
+          y: (L.y[i] as number) * s + ty - (p.focusedUri ? 2 : screenRadius(i) + 6),
+          subtitle: [n.pod && p.label(n.pod), n.lane === 'law' ? 'Rule' : 'Evidence'].filter(Boolean).join(' · '),
           text: n.title.length > 42 ? `${n.title.slice(0, 41)}…` : n.title,
           px,
           priority: (i === selected ? 4e9 : i === hoverRef.current ? 3e9 : hubIdx.has(i) ? 2e9 : 0) + degree(n),
-          pin: strong,
+          pin: strong || (!!p.focusedUri && !!followRef.current),
         })
       }
       const placed = placeCanvasLabels(candidates, {
@@ -247,20 +258,28 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
           return ctx.measureText(text).width
         },
       })
-      ctx.textAlign = 'center'
+      ctx.textAlign = 'left'
       ctx.textBaseline = 'alphabetic'
       for (const l of placed) {
-        const strong = l.px >= 13
         ctx.font = fontFor(l.px)
-        ctx.globalAlpha = strong ? 0.96 : 0.82
+        ctx.globalAlpha = 1
         ctx.fillStyle = labelBg
         ctx.beginPath()
         ctx.roundRect(l.box.x, l.box.y, l.box.w, l.box.h, 5)
         ctx.fill()
-        ctx.globalAlpha = 1
+        ctx.globalAlpha = (l.key < 0 ? groups[-1 - l.key]?.dimmed : !isLit(l.key)) ? 0.4 : 1
+        ctx.strokeStyle = l.key === selected || l.key === hoverRef.current ? fg : edgeColor
+        ctx.lineWidth = 1
+        ctx.stroke()
         ctx.fillStyle = fg
-        ctx.fillText(l.text, l.x, l.y)
+        ctx.fillText(l.text, l.box.x + (l.subtitle ? 12 : 5), l.y)
+        if (l.subtitle) {
+          ctx.font = fontFor(11)
+          ctx.fillStyle = token('--ds-muted', fg)
+          ctx.fillText(l.subtitle, l.box.x + 12, l.y + 14)
+        }
       }
+      focusedLabels = p.focusedUri ? placed : []
       canvas.dataset.labels = String(placed.length)
     }
 
@@ -301,11 +320,13 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       if (!rafRef.current) rafRef.current = requestAnimationFrame(tick)
     }
 
-    actionsRef.current = { draw: requestDraw, kick, applyFollow }
+    actionsRef.current = { draw: requestDraw, kick, applyFollow, paint: draw }
 
     const resize = () => {
       const rect = wrap.getBoundingClientRect()
       const dpr = window.devicePixelRatio || 1
+      if (sizeRef.current.w === rect.width && sizeRef.current.h === rect.height &&
+          canvas.width === Math.round(rect.width * dpr) && canvas.height === Math.round(rect.height * dpr)) return
       sizeRef.current = { w: rect.width, h: rect.height }
       canvas.width = Math.max(1, Math.round(rect.width * dpr))
       canvas.height = Math.max(1, Math.round(rect.height * dpr))
@@ -332,6 +353,10 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       const L = layoutRef.current
       if (!L) return -1
       const s = viewRef.current.scale
+      const x = wx * s + viewRef.current.tx
+      const y = wy * s + viewRef.current.ty
+      const hit = focusedLabels.find(({ box }) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)
+      if (hit) return hit.key
       let best = -1
       let bestD = Infinity
       for (let i = 0; i < L.uris.length; i++) {
@@ -456,12 +481,12 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
     }
   }, [])
 
-  const { nodes, edges } = props
+  const { nodes, edges, focusedUri } = props
   useEffect(() => {
     const prev = layoutRef.current
-    const next = seedLayout(nodes, edges)
+    const next = seedLayout(nodes, edges, focusedUri)
     let kept = 0
-    if (prev) {
+    if (prev && !focusedUri) {
       for (let i = 0; i < next.uris.length; i++) {
         const j = prev.index.get(next.uris[i] as string)
         if (j === undefined) continue
@@ -471,18 +496,21 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
       }
       if (kept > next.uris.length * 0.6) next.alpha = 0.35
     }
+    if (!focusedUri && followRef.current?.mode === 'nodes') followRef.current = { mode: 'all' }
     layoutRef.current = next
     nodeIndexRef.current = nodes
     hoverRef.current = -1
     actionsRef.current?.applyFollow()
-    actionsRef.current?.kick()
-    actionsRef.current?.draw()
-  }, [nodes, edges])
+    // Paint the seeded positions before the first simulation frame.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) actionsRef.current?.paint()
+    if (focusedUri) actionsRef.current?.draw()
+    else actionsRef.current?.kick()
+  }, [nodes, edges, focusedUri])
 
   const { focus } = props
   useEffect(() => {
     const L = layoutRef.current
-    if (!L || !focus.uri) return
+    if (!L || !focus.uri || focus.uri !== propsRef.current.selected) return
     const center = L.index.get(focus.uri)
     if (center === undefined) return
     const ids = [center]
@@ -496,7 +524,7 @@ export function LinkGraphCanvas(props: LinkGraphCanvasProps) {
   }, [focus, nodes])
 
   return (
-    <div ref={wrapRef} className="ks-graph__canvas-wrap">
+    <div ref={wrapRef} className="ks-graph__canvas-wrap" data-focused={!!focusedUri}>
       <canvas
         ref={canvasRef}
         className="ks-graph__canvas"

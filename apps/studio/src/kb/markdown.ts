@@ -49,12 +49,12 @@ export interface SplitMarkdown {
   bodyOffset: number
 }
 
-const FRONT = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/
+const FRONT = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/
 
 export function splitFrontmatter(text: string): SplitMarkdown {
   const m = FRONT.exec(text)
   if (!m) return { frontmatter: null, frontmatterOffset: 0, body: text, bodyOffset: 0 }
-  return { frontmatter: m[1] ?? '', frontmatterOffset: 4, body: text.slice(m[0].length), bodyOffset: m[0].length }
+  return { frontmatter: m[1] ?? '', frontmatterOffset: text.indexOf('\n') + 1, body: text.slice(m[0].length), bodyOffset: m[0].length }
 }
 
 /** Rough token estimate (4 characters per token), the same rule the fixture server uses. */
@@ -81,4 +81,9 @@ export async function loadEditorSource(client: Pick<KbClient, 'readDocRaw' | 're
     .filter((e) => e.src_uri === doc.uri && e.kind !== 'supersedes')
     .map((e) => ({ kind: e.kind, to: `[[${e.dst_uri}]]` }))
   return { origin: 'composed', markdown: composeMarkdown(doc.document, doc.sections, edges) }
+}
+
+/** The local store budgets one token per four UTF-8 bytes of the returned text. */
+export function sectionTokens(text: string): number {
+  return Math.ceil(new TextEncoder().encode(text).length / 4)
 }

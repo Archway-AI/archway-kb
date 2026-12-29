@@ -1,36 +1,39 @@
 'use client'
 
+import { Disclosure } from '@archwayai/ui/ui'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { ErrorState } from './States.tsx'
+import { Eye, X } from 'lucide-react'
+import { readableWikilinks } from '../kb/paths.ts'
 import { copyText } from '../kb/clipboard.ts'
 import { StudioLink, useAsync, useBases, useDocIndex, useKb, useLiveStatus, usePodScope } from '../kb/context.tsx'
-import { loadEditorSource } from '../kb/markdown.ts'
+import { loadEditorSource, sectionTokens } from '../kb/markdown.ts'
 import { podLabels } from '../kb/pods.ts'
 
 const PACK_BUDGET = 2000
-const LIVE_LABEL = { connecting: '—', live: 'Live', indexing: 'Indexing', offline: 'Offline' } as const
+const LIVE_LABEL = { connecting: 'Connecting', live: 'Live', indexing: 'Indexing', offline: 'Offline' } as const
 
 /**
  * What an agent would get for the current document or pod, without any model call: the pod:// URI,
  * the exact source, and the hydrate context pack.
  */
-export function KnowledgeAgentPanel({ open: openProp, onClose: onCloseProp }: { open?: boolean; onClose?: () => void } = {}) {
+export function KnowledgeAgentPanel({ inline, open: openProp, onClose: onCloseProp }: { inline?: boolean; open?: boolean; onClose?: () => void } = {}) {
   const { ui, setUi } = useKb()
   const open = openProp ?? ui.agent
   const onClose = onCloseProp ?? (() => setUi({ agent: false }))
   if (!open) return null
-  return <Panel onClose={onClose} />
+  return <Panel inline={!!inline} onClose={onClose} />
 }
 
-function Panel({ onClose }: { onClose: () => void }) {
-  const { client, agent, showToast } = useKb()
+function Panel({ inline, onClose }: { inline: boolean; onClose: () => void }) {
+  const { client, agent, ui, showToast, setQuestion } = useKb()
   const index = useDocIndex()
   const bases = useBases()
   const live = useLiveStatus()
   const { podScope } = usePodScope()
   const doc = agent.doc
-  const [task, setTask] = useState(doc?.title ?? '')
-  const [submitted, setSubmitted] = useState(doc?.title ?? '')
+  const [task, setTask] = useState(ui.task || doc?.title || '')
+  const [submitted, setSubmitted] = useState(ui.task || doc?.title || '')
   const [copied, setCopied] = useState<string | null>(null)
   // Opening another document with the panel open starts its task over from that document.
   const docUri = doc?.uri ?? null
@@ -63,11 +66,14 @@ function Panel({ onClose }: { onClose: () => void }) {
   const copyForAgent = async () => {
     if (!doc) return
     const row = index.status === 'ready' ? index.data.byUri.get(doc.uri) : undefined
-    if (!row) return
+    if (!row) {
+      showToast('The document is unavailable.')
+      return
+    }
     try {
       const source = await loadEditorSource(client, row.document.id)
       const text = source.origin === 'raw' ? source.markdown : `<!-- Rebuilt from sections: this server does not serve source files. -->\n${source.markdown}`
-      const ok = await copyText(`Source: ${doc.uri}\n\n${text}`)
+      const ok = await copyText(text)
       setCopied(ok ? (source.origin === 'raw' ? 'source' : 'composed') : 'failed')
     } catch {
       setCopied('failed')
@@ -75,42 +81,32 @@ function Panel({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return (
-    <aside ref={panel} className="ks-drawer ks-agent" role="dialog" aria-modal="false" aria-label="Agent view" data-testid="agent-panel" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <header className="ks-drawer__head">
-        <h2 className="ks-drawer__title">Agent view</h2>
-        <button type="button" className="ks-iconbtn" aria-label="Close agent view" onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </button>
-      </header>
+  const body = (
+    <div className="ks-agent__body">
       <div className="ks-drawer__body">
         <section className="ks-agent__subject" aria-label="Subject">
-          {doc ? (
-            <>
-              <p className="ks-agent__title">{doc.title}</p>
-              <p className="ks-mono ks-dim ks-agent__uri" data-testid="agent-uri">
-                {doc.uri}
-              </p>
-            </>
-          ) : (
-            <p className="ks-muted">
-              {podScope ? `${labels.get(podScope) ?? podScope} · ${scopedCount === null ? '—' : scopedCount.toLocaleString()} documents` : 'All pods. Open a document to work with it.'}
-            </p>
-          )}
+          <Eye size={15} aria-hidden />
+          <span>{doc ? `Looking at ${doc.title}` : podScope
+            ? `${labels.get(podScope) ?? podScope} · ${scopedCount === null ? index.status === 'loading' ? 'Loading…' : 'Not known' : scopedCount.toLocaleString() + ' documents'}`
+            : 'All collections'}</span>
         </section>
 
+        {doc && <Disclosure summary="Document address"><code data-testid="agent-uri">{doc.uri}</code></Disclosure>}
         <div className="ks-agent__actions">
-          <button type="button" className="ks-btn" disabled={!doc} onClick={copyUri} data-testid="agent-copy-uri">
-            Copy pod:// URI
-          </button>
-          <button type="button" className="ks-btn" disabled={!doc} onClick={copyForAgent} data-testid="agent-copy">
-            Copy for agent
-          </button>
-          {doc ? (
-            <StudioLink className="ks-btn" href={`/retrieval?q=${encodeURIComponent(doc.title)}&focus=${encodeURIComponent(doc.uri)}`} onClick={onClose}>
-              Debug in Retrieval →
+          <div>
+            <button type="button" className="ks-btn" disabled={!doc} onClick={copyForAgent} data-testid="agent-copy">
+              Copy the document
+            </button>
+            <button type="button" className="ks-btn" disabled={!doc} onClick={copyUri} data-testid="agent-copy-uri">
+              Copy agent address
+            </button>
+          </div>
+          {doc && <div>
+            <StudioLink className="ks-btn" href={`/retrieval?focus=${encodeURIComponent(doc.uri)}`} onClick={() => { setQuestion(doc.title); onClose() }}>
+              Search tests
             </StudioLink>
-          ) : null}
+            <StudioLink className="ks-btn" href="/pods?connect=1" onClick={onClose}>Connect an agent</StudioLink>
+          </div>}
         </div>
         {copied ? (
           <p className="ks-notice" role="status" data-tone={copied === 'failed' ? 'danger' : undefined}>
@@ -124,62 +120,97 @@ function Panel({ onClose }: { onClose: () => void }) {
           </p>
         ) : null}
 
-        <section aria-label="Context pack preview" className="ks-agent__pack">
-          <h3 className="ks-section-label">Context pack preview</h3>
-          <form
-            className="ks-agent__task"
-            onSubmit={(e) => {
-              e.preventDefault()
-              setSubmitted(task)
-            }}
-          >
-            <label className="ks-visually-hidden" htmlFor="ks-agent-task">
-              Task
-            </label>
-            <input id="ks-agent-task" className="ks-input" value={task} onChange={(e) => setTask(e.target.value)} placeholder="Describe the agent's task" />
-            <button type="submit" className="ks-btn">
-              Hydrate
-            </button>
-          </form>
-          {podScope ? <p className="ks-notice">Context packs read every pod in your lens, not just {labels.get(podScope) ?? podScope}.</p> : null}
-          {!submitted.trim() ? <p className="ks-dim">Enter a task to preview what kb_context returns.</p> : null}
-          {pack.status === 'loading' && submitted.trim() ? <p className="ks-dim">Hydrating…</p> : null}
+        <section aria-label="What an agent gets" className="ks-agent__pack">
+          <h3>What an agent gets</h3>
+          <p className="ks-muted">Preview sections you can read across collections.</p>
+          {podScope ? <p className="ks-notice">Context packs read every collection you can access, not just {labels.get(podScope) ?? podScope}.</p> : null}
+          {!submitted.trim() ? <p className="ks-dim">Enter a task to preview the matching sections.</p> : null}
+          {pack.status === 'loading' && submitted.trim() ? <p className="ks-dim">Loading sections…</p> : null}
           {pack.status === 'error' ? (
-            <p className="ks-notice" data-tone="danger" role="alert">
-              {pack.error.message}
-            </p>
+            <ErrorState title="Could not load sections" error={pack.error} onRetry={pack.reload} />
           ) : null}
           {pack.status === 'ready' && pack.data ? (
             <>
+              {task !== submitted && <p>Results for {submitted}</p>}
+              {!pack.data.items.length ? <p>No sections for this task.</p> : <>
               <p className="ks-agent__tokens" data-testid="agent-pack-tokens">
-                <span data-metric>{pack.data.tokens_used.toLocaleString()}</span> / {pack.data.token_budget.toLocaleString()} tokens · {pack.data.items.length.toLocaleString()} sections
+                <span data-metric>{pack.data.tokens_used.toLocaleString()}</span> of {pack.data.token_budget.toLocaleString()} tokens · {pack.data.items.length.toLocaleString()}{' '}
+                sections
               </p>
               <div className="ks-meter" role="meter" aria-valuemin={0} aria-valuemax={pack.data.token_budget} aria-valuenow={pack.data.tokens_used} aria-label="Tokens used">
                 <div className="ks-meter__fill" style={{ width: `${Math.min(100, (pack.data.tokens_used / pack.data.token_budget) * 100)}%` }} />
               </div>
               <ol className="ks-agent__items">
-                {pack.data.items.map((item) => (
-                  <li key={item.chunk_id}>
-                    <span className="ks-agent__crumb">{item.breadcrumb}</span>
-                    <span className="ks-mono ks-dim ks-agent__item-uri">{item.uri}</span>
+                {pack.data.items.map((item, i) => {
+                  const [name, ...headings] = item.breadcrumb.split(' > ')
+                  const title = index.data?.byUri.get(item.uri)?.document.title || name || 'Read section'
+                  return <li key={item.chunk_id}>
+                    <details open={i === 0}><summary className="ks-agent__row">
+                      <span>{title}<small className="block ks-muted">{headings.join(' › ') || (name !== title ? name : 'Overview')}</small></span>
+                      <span className="ks-num">≈ {sectionTokens(item.text)}</span>
+                    </summary>
+                      <pre>{readableWikilinks(item.text)}</pre>
+                      <Disclosure summary="For developers">
+                        <span className="ks-mono ks-dim ks-agent__item-uri">{item.uri}</span>
+                      </Disclosure>
+                    </details>
                   </li>
-                ))}
+                })}
               </ol>
+              </>}
             </>
           ) : null}
         </section>
 
         <section aria-label="MCP" className="ks-agent__mcp">
-          <h3 className="ks-section-label">MCP</h3>
-          <p className="ks-muted">
-            Knowledge API <span className="ks-status-pill" data-status={live.status}>{LIVE_LABEL[live.status]}</span> · tools <span className="ks-mono">kb_search</span>, <span className="ks-mono">kb_read</span>, <span className="ks-mono">kb_context</span>,{' '}
+
+          {(live.status !== 'live' || !doc) && <div className="ks-agent__live">
+            <span className="ks-agent__status" data-status={live.status}>
+              {LIVE_LABEL[live.status]}
+            </span>
+            {!doc && <StudioLink className="ks-btn" href="/pods?connect=1" onClick={onClose}>Connect an agent</StudioLink>}
+          </div>}
+          <Disclosure summary="For developers">
+            Tools <span className="ks-mono">kb_search</span>, <span className="ks-mono">kb_read</span>, <span className="ks-mono">kb_context</span>,{' '}
             <span className="ks-mono">kb_propose_update</span>
-          </p>
-          <StudioLink href="/pods#connect" onClick={onClose}>
-            Connect an agent →
-          </StudioLink>
+          </Disclosure>
         </section>
       </div>
+      <form
+        className="ks-agent__task"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setSubmitted(task)
+        }}
+      >
+        <label className="ks-visually-hidden" htmlFor="ks-agent-task">
+          Task
+        </label>
+        <input id="ks-agent-task" className="ks-input" value={task} onChange={(e) => setTask(e.target.value)} placeholder="Describe a task" />
+        <button type="submit" className="ks-btn ks-btn--primary" disabled={!task.trim()}>
+          Preview
+        </button>
+      </form>
+    </div>
+  )
+  if (inline) return body
+  return (
+    <aside
+      ref={panel}
+      className="ks-drawer ks-agent"
+      role="dialog"
+      aria-modal="false"
+      aria-label="Agent view"
+      data-testid="agent-panel"
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    >
+      <header className="ks-drawer__head">
+        <h2 className="ks-drawer__title">Agent view</h2>
+        <button type="button" className="ks-iconbtn" aria-label="Close agent view" onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </header>
+      {body}
     </aside>
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findWikilinks } from '../src/kb/paths.ts'
+import { findWikilinks, readableWikilinks } from '../src/kb/paths.ts'
 
 const parts = (text: string) => findWikilinks(text).map(({ target, heading, label }) => ({ target, heading, label }))
 
@@ -22,4 +22,12 @@ describe('findWikilinks', () => {
     const [link] = findWikilinks(text)
     expect(link && text.slice(link.targetIndex, link.targetIndex + link.target.length)).toBe('booking-event-1185')
   })
+})
+
+it('reads link names, labels and headings in section previews', () => {
+  expect(readableWikilinks('See [[rules/shipping-policy.md]] or [[pod://acme/law/a.md|Shipping abroad]].'))
+    .toBe('See Shipping policy or Shipping abroad.')
+  expect(readableWikilinks('[[manual.md#Damaged items]] and [[returns\\|Returns guide]]'))
+    .toBe('Manual · Damaged items and Returns guide')
+  expect(readableWikilinks('An unfinished [[link')).toBe('An unfinished [[link')
 })

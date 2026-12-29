@@ -58,11 +58,11 @@ describe('studio routes', () => {
   it('builds the host navigation with honest badges', () => {
     const groups = knowledgeNav({ openProposals: 3, docCount: null })
     const items = groups.flatMap((g) => g.items)
-    expect(items.map((i) => i.id)).toEqual(['home', 'library', 'graph', 'proposals', 'health', 'retrieval', 'pods'])
+    expect(items.map((i) => i.id)).toEqual(['home', 'library', 'proposals', 'health', 'graph', 'retrieval', 'pods', 'setup'])
     expect(items.every((i) => i.href.startsWith('/'))).toBe(true)
     expect(items.find((i) => i.id === 'proposals')?.badge).toBe(3)
     expect(items.find((i) => i.id === 'library')?.badge).toBeUndefined()
-    expect(knowledgeNav({ openProposals: 0, docCount: 12 }).flatMap((g) => g.items).find((i) => i.id === 'proposals')?.badge).toBeUndefined()
+    expect(knowledgeNav({ openProposals: 0, docCount: 12 }).flatMap((g) => g.items).find((i) => i.id === 'proposals')?.badge).toBe(0)
     expect(activeNavId({ screen: 'doc', segments: ['a', 'law', 'b.md'] })).toBe('library')
     expect(activeNavId({ screen: 'new' })).toBe('library')
   })

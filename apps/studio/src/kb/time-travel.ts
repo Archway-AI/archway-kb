@@ -2,7 +2,7 @@
 // validity window; the index keeps current content only, so nothing here restores old wording.
 
 /** The caption every as-of view shows. */
-export const AS_OF_CAPTION = 'As-of filters by each document’s validity window. It does not restore earlier wording. Archway Knowledge keeps current content only.'
+export const AS_OF_CAPTION = 'This check uses the current text. It does not restore earlier wording.'
 
 interface Validity {
   valid_from: string | null

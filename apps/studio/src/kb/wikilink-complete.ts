@@ -11,6 +11,8 @@ export function openWikilink(textBefore: string): { query: string; offset: numbe
 }
 
 export interface WikilinkOption {
+  collection?: string | undefined
+  detail: string
   uri: string
   title: string
   /** What replaces the `[[…` the author typed. */
@@ -40,5 +42,10 @@ export function wikilinkOptions(rows: readonly KbDocIndexRow[], query: string, o
     if (m) scored.push({ row, score: TIER[m.tier] })
   }
   scored.sort((a, b) => b.score - a.score || a.row.document.title.length - b.row.document.title.length || a.row.document.title.localeCompare(b.row.document.title) || a.row.uri.localeCompare(b.row.uri))
-  return scored.slice(0, limit).map(({ row }) => ({ uri: row.uri, title: row.document.title, insert: `[[${row.uri}|${row.document.title.replace(/[[\]|]/g, '')}]]` }))
+  return scored.slice(0, limit).map(({ row }) => ({
+    uri: row.uri,
+    title: row.document.title,
+    detail: row.document.lifecycle === 'superseded' ? 'Replaced' : row.document.lane === 'law' ? 'Rule' : 'Evidence',
+    insert: `[[${row.uri}|${row.document.title.replace(/[[\]|]/g, '')}]]`,
+  }))
 }

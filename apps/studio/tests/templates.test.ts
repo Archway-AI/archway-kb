@@ -21,6 +21,13 @@ describe('document templates', () => {
     expect(renderTemplate({ title: '', type: 'playbook', lane: 'law', authority: 'ops', validFrom: '2026-12-24T00:00:00Z' })).toContain('# Untitled\n')
   })
 
+  it('starts a past question draft with its question and a place for the answer', () => {
+    const input = { title: 'Shipping', type: 'policy', lane: 'law' as const, authority: 'ops', validFrom: '2026-12-24T00:00:00Z', answers: ['Do you ship to Norway?'] }
+    const text = seedNewDocument(input)
+    expect(text).toContain('---\n# Shipping\n\n## Summary\n\n## Questions\nDo you ship to Norway?\n\n## Answer')
+    expect(lintMarkdown(text, ctx).filter(d => d.severity === 'error')).toEqual([])
+  })
+
   it('backs the New document seed', () => {
     const input = { title: 'Holiday freeze', type: 'policy', lane: 'law' as const, authority: 'ops-council', validFrom: '2026-12-24T00:00:00Z' }
     expect(seedNewDocument(input)).toBe(renderTemplate(input))

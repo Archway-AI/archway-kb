@@ -1,12 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { ErrorState, Loading } from '../components/States.tsx'
+import { Disclosure } from '@archwayai/ui/ui'
+import { useCallback, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { ErrorState, Loading, SlowRead } from '../components/States.tsx'
 import { KbHttpError } from '../kb/client.ts'
-import { StudioLink, useDocIndex, useKb, useKbActions, useLiveStatus, usePods } from '../kb/context.tsx'
+import { StudioLink, useDocIndex, useAsync, useKb, useKbActions, useLiveStatus, usePods } from '../kb/context.tsx'
 import { DAY0_KEY, EMPTY_DAY0, deriveDay0, parseDay0, type Day0StepId, type Day0Stored } from '../kb/day0.ts'
-import type { KbConnectResponse, KbIndexSummary } from '../kb/gaps.ts'
-import { AttachCard, ConnectSnippets, IndexSummaryView, Snippet, runPodAction, type ActionResult } from './Pods.tsx'
+import type { KbIndexSummary } from '../kb/gaps.ts'
+import { Button } from '@archwayai/ui/ui'
+import { PageActions } from '@archwayai/ui/frame'
+import { Check, Search } from 'lucide-react'
+import { ConnectionCommand, ConnectSnippets, Snippet, runPodAction, type ActionResult } from './Pods.tsx'
 import './pods.css'
 
 const listeners = new Set<() => void>()
@@ -61,70 +65,60 @@ export function PodsSetupScreen() {
   const state = deriveDay0(facts, stored)
   const [opened, setOpened] = useState<Day0StepId | null>(null)
   const open = opened ?? state.current
-  // Lifted so the answer stays on screen when a hit completes the checklist and Done opens.
   const [recall, setRecall] = useState<RecallState>(null)
 
   return (
     <div className="ks-page ks-pods ks-day0setup">
-      <div className="ks-pods__top">
-        <h1 className="ks-page__title">Day-0 setup</h1>
-        <StudioLink href="/pods" className="ks-linkbtn">
-          ← Pods &amp; settings
-        </StudioLink>
-      </div>
-      <p className="ks-page__dek">Five steps from an empty hub to an agent that recalls your knowledge. Steps tick themselves off from what the server reports.</p>
-      {pods.status === 'error' ? <ErrorState error={pods.error} onRetry={pods.reload} /> : null}
-
+      <h1 className="ks-page__title">Set up Knowledge</h1>
+      <PageActions title="Set up Knowledge" back={{ label: 'Collections', href: '/pods' }}>
+        <StudioLink className="ks-setup-back" href="/pods">Back to Collections</StudioLink>
+      </PageActions>
       <ol className="ks-day0setup__steps" data-testid="day0-steps" data-current={state.current}>
         {state.steps.map((s, i) => (
-          <li key={s.id} className="ks-card ks-day0setup__step" data-testid={`day0-step-${s.id}`} data-done={s.done} data-open={open === s.id}>
-            <button type="button" className="ks-day0setup__head" aria-expanded={open === s.id} onClick={() => setOpened(open === s.id ? null : s.id)}>
+          <li key={s.id} className="ks-day0setup__step" data-testid={`day0-step-${s.id}`} data-done={s.done} data-open={open === s.id}>
+            <button type="button" className="ks-day0setup__head" aria-label={s.label + (s.done && (s.id !== 'done' || open === 'done') ? ' completed' : '')} aria-expanded={open === s.id} onClick={() => setOpened(open === s.id ? null : s.id)}>
               <span className="ks-day0setup__num" aria-hidden="true">
-                {s.done ? '✓' : i + 1}
+                {s.done && (s.id === 'done' ? open === 'done' : open !== s.id) ? <Check size={14} /> : i + 1}
               </span>
               <span className="ks-day0setup__label">{s.label}</span>
-              <span className="ks-dim">{s.done ? 'Done' : s.id === state.current ? 'Next' : ''}</span>
+              <span className="ks-visually-hidden">{s.done && s.id === 'connect' ? 'Marked here' : s.done && s.id === 'recall' ? 'Found earlier' : ''}</span>
             </button>
-            {open === s.id ? (
-              <div className="ks-day0setup__body">
-                {s.id === 'start' ? <StartStep canManage={pods.status === 'ready' && pods.data.can_manage} principalPods={pods.status === 'ready' ? pods.data.principal_pods : null} /> : null}
-                {s.id === 'index' ? <IndexStep docCount={facts.docCount} /> : null}
-                {s.id === 'connect' ? <ConnectStep connected={stored.connected} onConnected={() => update({ connected: true })} /> : null}
-                {s.id === 'recall' ? <RecallStep state={recall} setState={setRecall} onHit={() => update({ recallHit: true })} /> : null}
-                {s.id === 'done' ? <DoneStep complete={state.complete} recall={recall} onReset={() => update(EMPTY_DAY0)} /> : null}
-              </div>
-            ) : null}
           </li>
         ))}
       </ol>
+      <div className="ks-day0setup__body">
+        {pods.status === 'loading' && <SlowRead onRetry={pods.reload} />}
+        {index.status === 'loading' && <SlowRead onRetry={index.reload} />}
+        {open === 'start' && <StartStep canManage={pods.status === 'ready' ? pods.data.can_manage : null} />}
+        {pods.status === 'error' && <ErrorState title="Could not load collections" error={pods.error} onRetry={pods.reload} />}
+        {index.status === 'error' && <ErrorState title="Could not load the index" error={index.error} onRetry={index.reload} />}
+        {open === 'start' && <Disclosure summary="For developers">
+          <div className="ks-card"><Snippet title="Start empty" description="Create a new place for documents and start the server." text={INIT_SNIPPET} testId="day0-init" /></div>
+          <div className="ks-card"><Snippet title="Create a starter collection" description="A first collection with a page that says what belongs in it." text={STARTER_POD_SNIPPET} testId="day0-starter" /></div>
+        </Disclosure>}
+        {open === 'index' ? <IndexStep docCount={facts.docCount} onContinue={() => setOpened('connect')} /> : null}
+        {open === 'connect' ? <ConnectStep connected={stored.connected} onConnected={() => { update({ connected: true }); setOpened(null) }} /> : null}
+        {open === 'recall' ? <RecallStep state={recall} onContinue={() => setOpened('done')} setState={setRecall} onHit={() => { update({ recallHit: true }); setOpened('recall') }} /> : null}
+        {open === 'done' ? <DoneStep facts={facts} stored={stored} complete={state.complete} recall={recall} onReset={() => { update(EMPTY_DAY0); setRecall(null); setOpened(null) }} /> : null}
+      </div>
     </div>
   )
 }
 
-function StartStep({ canManage, principalPods }: { canManage: boolean; principalPods: readonly string[] | null | undefined }) {
+function StartStep({ canManage }: { canManage: boolean | null }) {
   return (
     <div className="ks-day0setup__paths">
-      <section className="ks-day0setup__path" aria-label="Start empty">
-        <h3 className="ks-section-label">Start empty</h3>
-        <Snippet title="Create a hub and serve it" text={INIT_SNIPPET} testId="day0-init" />
-      </section>
-      <section className="ks-day0setup__path" aria-label="Attach an existing folder">
-        <h3 className="ks-section-label">Attach an existing Markdown or Obsidian folder</h3>
-        {canManage ? (
-          <AttachCard principalPods={principalPods} helper="Enter a folder path on the server running archway-kb." />
-        ) : (
-          <p className="ks-notice">Only an operator can attach pods. Ask one to run <code>archway-kb pod attach &lt;path&gt;</code>.</p>
-        )}
-      </section>
-      <section className="ks-day0setup__path" aria-label="Create a starter pod">
-        <h3 className="ks-section-label">Create a starter pod</h3>
-        <Snippet title="Scaffold a pod with a starter charter" text={STARTER_POD_SNIPPET} testId="day0-starter" />
+      <section className="ks-card ks-day0setup__path">
+        <div><h3>Add a folder you have</h3>
+        <p>A Markdown or Obsidian folder on your Knowledge server.</p></div>
+        {canManage ? <StudioLink className="ks-btn ks-btn--primary" href="/pods?add=1">Add folder</StudioLink> :
+          canManage === null ? <Button disabled>Add folder</Button> : <p>Ask an operator to add the folder.</p>}
       </section>
     </div>
   )
 }
 
-function IndexStep({ docCount }: { docCount: number | null }) {
+function IndexStep({ docCount, onContinue }: { docCount: number | null; onContinue: () => void }) {
   const actions = useKbActions()
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ActionResult<KbIndexSummary> | null>(null)
@@ -133,26 +127,30 @@ function IndexStep({ docCount }: { docCount: number | null }) {
     setResult(await runPodAction(() => actions.reIndex(false)))
     setBusy(false)
   }
+  const summary = result?.ok ? result.value : null
   return (
     <div className="ks-day0setup__index">
-      <p className="ks-muted">
-        {docCount === null ? 'Loading the index…' : `${docCount.toLocaleString()} documents in your view.`} An incremental index reads only what changed since the last run.
-      </p>
+      <section className="ks-card">
+        <h2>Read your documents</h2>
+        <p className="ks-dim">{docCount !== null && `${docCount.toLocaleString()} documents in your view. `}This reads only what changed since last time.</p>
+        {(summary || busy) && <dl className="ks-kpis ks-pods__summary" data-testid="index-summary" data-mode={summary?.mode}>
+          {([['Checked', summary?.scanned], ['Added or updated', summary?.indexed], ['Held back', summary?.quarantined]] as const).map(([label, value]) =>
+            <div className="ks-kpi" key={label}><dt className="ks-kpi__label">{label}</dt><dd className="ks-kpi__value">{busy ? '···' : value?.toLocaleString()}</dd></div>)}
+        </dl>}
+        {summary && <Disclosure summary="More figures">
+          {summary.mode === 'full' ? 'Full rebuild' : 'Changes only'} · {summary.unchanged} unchanged · {summary.removed} removed · {summary.chunks} sections · {summary.elapsed_ms} ms
+        </Disclosure>}
+      </section>
+      {summary && summary.quarantined > 0 && <p className="ks-notice ks-pods__row" data-tone="warning" data-testid="day0-quarantine">
+        <strong>{summary.quarantined} {summary.quarantined === 1 ? 'file was' : 'files were'} held back.</strong> <span className="ks-muted">Health shows held-back files found through broken links.</span> <StudioLink className="ks-btn" href="/health?queue=broken-links">Open Health</StudioLink>
+      </p>}
       <div className="ks-pods__row">
-        <button type="button" className="ks-btn ks-btn--primary" disabled={busy} onClick={run} data-testid="day0-index">
-          {busy ? 'Indexing…' : 'Run incremental index'}
+        {summary && <button className="ks-btn ks-btn--primary" disabled={busy} onClick={onContinue}>Continue</button>}
+        <button type="button" className={summary ? 'ks-btn' : 'ks-btn ks-btn--primary'} disabled={busy} onClick={run} data-testid="day0-index">
+          {busy ? 'Indexing…' : summary ? 'Run again' : 'Update index'}
         </button>
+        {summary?.quarantined === 0 && <StudioLink href="/health">Health</StudioLink>}
       </div>
-      {result?.ok ? (
-        <>
-          <IndexSummaryView summary={result.value} />
-          {result.value.quarantined > 0 ? (
-            <p className="ks-notice" data-testid="day0-quarantine">
-              {result.value.quarantined.toLocaleString()} file{result.value.quarantined === 1 ? ' was' : 's were'} quarantined and not loaded. Health lists them by reason code.
-            </p>
-          ) : null}
-        </>
-      ) : null}
       {result && !result.ok ? (
         <p className="ks-notice" data-tone="danger" role="alert">
           {result.message}
@@ -164,40 +162,35 @@ function IndexStep({ docCount }: { docCount: number | null }) {
 
 function ConnectStep({ connected, onConnected }: { connected: boolean; onConnected: () => void }) {
   const { client } = useKb()
-  const [state, setState] = useState<{ data: KbConnectResponse } | { error: Error } | null>(null)
-  useEffect(() => {
-    client.connectSnippets().then(
-      (data) => setState({ data }),
-      (e: unknown) => setState({ error: e instanceof Error ? e : new Error(String(e)) }),
-    )
-  }, [client])
+  const state = useAsync(() => client.connectSnippets(), 'connect')
   return (
     <div className="ks-day0setup__connect">
-      {!state ? <Loading label="Loading snippets…" /> : null}
-      {state && 'data' in state ? <ConnectSnippets data={state.data} /> : null}
-      {state && 'error' in state ? (
+      {state.status === 'loading' ? <Loading onRetry={state.reload} label="Loading snippets…" /> : null}
+      {state.status === 'ready' ? <ConnectSnippets data={state.data} /> : null}
+      {state.status === 'error' ? (
         state.error instanceof KbHttpError && state.error.status === 403 ? (
           <>
-            <p className="ks-notice">Connection snippets are shown to operators. Ask one to run <code>archway-kb connect claude</code>, then paste this guidance into AGENTS.md:</p>
+            <p className="ks-notice" data-tone="warning">Ask an operator for the connection settings</p>
+            <ConnectionCommand />
             <Snippet title="Add to AGENTS.md or CLAUDE.md" text={AGENTS_GUIDANCE} testId="day0-agents" />
           </>
         ) : (
-          <ErrorState error={state.error} />
+          <ErrorState error={state.error} onRetry={state.reload} />
         )
       ) : null}
       <div className="ks-pods__row">
         <button type="button" className="ks-btn ks-btn--primary" disabled={connected} onClick={onConnected} data-testid="day0-mark-connected">
-          {connected ? 'Marked connected' : 'Mark connected'}
+          {connected ? 'Marked as connected on this computer' : 'Mark as connected on this computer'}
         </button>
       </div>
     </div>
   )
 }
 
-type RecallState = { q: string; hit: { title: string; breadcrumb: string } | null } | { error: string } | null
+type RecallState = { q: string; hit: { title: string; breadcrumb: string; snippet: string } | null } | { error: string } | null
 
-function RecallStep({ state, setState, onHit }: { state: RecallState; setState: (s: RecallState) => void; onHit: () => void }) {
-  const { client } = useKb()
+function RecallStep({ state, setState, onHit, onContinue }: { onContinue: () => void; state: RecallState; setState: (s: RecallState) => void; onHit: () => void }) {
+  const { client, setQuestion } = useKb()
   const [query, setQuery] = useState(state && 'q' in state ? state.q : '')
   const [busy, setBusy] = useState(false)
   const submit = async (e: FormEvent) => {
@@ -208,7 +201,7 @@ function RecallStep({ state, setState, onHit }: { state: RecallState; setState: 
     try {
       const out = await client.search({ query: q, limit: 5 })
       const top = out.hits[0]
-      setState({ q, hit: top ? { title: top.title, breadcrumb: top.breadcrumb } : null })
+      setState({ q, hit: top ? { title: top.title, breadcrumb: top.breadcrumb, snippet: top.snippet } : null })
       if (top) onHit()
     } catch (err) {
       setState({ error: err instanceof Error ? err.message : String(err) })
@@ -218,13 +211,17 @@ function RecallStep({ state, setState, onHit }: { state: RecallState; setState: 
   }
   return (
     <div className="ks-day0setup__recall">
+      <p>Check a question with your own access.</p>
       <form className="ks-debug__query" onSubmit={submit} role="search">
         <label className="ks-visually-hidden" htmlFor="ks-day0-recall">
           Question
         </label>
-        <input id="ks-day0-recall" className="ks-input" type="search" value={query} placeholder="Ask what your agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="day0-recall-query" />
-        <button type="submit" className="ks-btn ks-btn--primary" disabled={busy} data-testid="day0-recall-run">
-          {busy ? 'Searching…' : 'Check recall'}
+        <div className="ks-question-input">
+          {!(state && 'hit' in state && state.hit) && <Search size={14} aria-hidden />}
+          <input id="ks-day0-recall" className="ks-input" type="search" value={query} placeholder="Ask what your agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="day0-recall-query" />
+        </div>
+        <button type="submit" className={state && 'hit' in state && state.hit ? 'ks-btn' : 'ks-btn ks-btn--primary'} disabled={busy || !query.trim()} data-testid="day0-recall-run">
+          {busy ? 'Searching…' : 'Check'}
         </button>
       </form>
       {state && 'error' in state ? (
@@ -234,53 +231,60 @@ function RecallStep({ state, setState, onHit }: { state: RecallState; setState: 
       ) : null}
       {state && 'q' in state ? (
         state.hit ? (
-          <RecallHit q={state.q} hit={state.hit} />
+          <>
+            <section className="ks-card" role="status" data-testid="day0-recall-hit">
+              <h3>First result <span className="ks-found">Found</span></h3>
+              <strong>{state.hit.breadcrumb?.replaceAll(' > ', ', ') || state.hit.title}</strong>
+              <p>{state.hit.snippet}</p>
+            </section>
+            <div className="ks-pods__row">
+              <button className="ks-btn ks-btn--primary" onClick={onContinue}>Continue</button>
+              <StudioLink className="ks-btn" href="/retrieval" onClick={() => setQuestion(state.q)} data-testid="day0-recall-retrieval">Open in Search tests</StudioLink>
+            </div>
+          </>
         ) : (
-          <p className="ks-notice" role="status" data-testid="day0-recall-miss">
-            No hits for “{state.q}”. Try words from a document title, or index first.
-          </p>
+          <>
+            <section className="ks-card" role="status" data-testid="day0-recall-miss">
+              <h3>First result</h3>No documents matched. Try other words or update the index.
+            </section>
+            <StudioLink href="/retrieval" onClick={() => setQuestion(state.q)}>› Open in Search tests</StudioLink>
+          </>
         )
       ) : null}
     </div>
   )
 }
 
-function RecallHit({ q, hit }: { q: string; hit: { title: string; breadcrumb: string } }) {
-  return (
-    <p className="ks-notice" data-tone="success" role="status" data-testid="day0-recall-hit">
-      Your agent would get:{' '}
-      <strong>
-        {hit.title}
-        {hit.breadcrumb ? ` › ${hit.breadcrumb}` : ''}
-      </strong>{' '}
-      (#1).{' '}
-      <StudioLink href={`/retrieval?q=${encodeURIComponent(q)}`} data-testid="day0-recall-retrieval">
-        Open in Retrieval
-      </StudioLink>
-    </p>
-  )
-}
-
 const LIVE_TEXT = { connecting: 'Connecting', live: 'Live', indexing: 'Indexing', offline: 'Offline' } as const
 
-function DoneStep({ complete, recall, onReset }: { complete: boolean; recall: RecallState; onReset: () => void }) {
+function DoneStep({ facts, stored, complete, recall, onReset }: { facts: { pods: number | null; docCount: number | null }; stored: Day0Stored; complete: boolean; recall: RecallState; onReset: () => void }) {
   const { status } = useLiveStatus()
   return (
     <div className="ks-day0setup__done">
-      {recall && 'q' in recall && recall.hit ? <RecallHit q={recall.q} hit={recall.hit} /> : null}
-      <p>
-        {complete ? 'Your hub is set up.' : 'Finish the steps above, then come back here.'}{' '}
-        <span className="ks-status-pill" data-status={status} data-testid="day0-live">
-          <span className="ks-status-pill__dot" aria-hidden="true" />
-          {LIVE_TEXT[status]}
-        </span>
-      </p>
+      <section className="ks-card">
+        <div className="ks-pods__row">
+          <h2>{complete ? 'Set up complete' : 'Set up in progress'}</h2>
+          <p>
+            <span className="ks-setup-status" data-status={status} data-testid="day0-live">
+              <span className="ks-status-pill__dot" aria-hidden="true" />
+              {status === 'live' ? 'Live updates' : LIVE_TEXT[status]}
+            </span>
+          </p>
+        </div>
+        <dl>
+          <dt>Documents</dt><dd>{facts.docCount?.toLocaleString() ?? 'Not known'}</dd>
+          <dt>Collections</dt><dd>{facts.pods?.toLocaleString() ?? 'Not known'}</dd>
+          <dt>Marked as connected</dt><dd>{stored.connected ? 'On this computer' : 'Not marked'}</dd>
+          <dt>First question</dt><dd>{stored.recallHit ? (recall && 'q' in recall && recall.hit ? recall.hit.title : 'A previous question found a result.') : 'Waiting for a result'}</dd>
+        </dl>
+      </section>
+      {status === 'offline' && <p className="ks-notice" data-tone="warning"><strong>Live updates are offline</strong> <span className="ks-muted">Indexed documents are still available.</span></p>}
       <div className="ks-pods__row">
         <StudioLink href="/" className="ks-btn ks-btn--primary" data-testid="day0-open-home">
           Open Home
         </StudioLink>
         <button type="button" className="ks-btn" onClick={onReset}>
-          Reset checklist
+          Start the checklist again
         </button>
       </div>
     </div>

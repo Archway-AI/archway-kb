@@ -55,3 +55,20 @@ export function findWikilinks(text: string): Wikilink[] {
   }
   return links
 }
+
+export function documentName(address: string) {
+  return address.split('/').at(-1)?.replace(/\.md$/, '').replace(/[-_]+/g, ' ').replace(/^./, c => c.toUpperCase()) || 'Document'
+}
+
+export function readableWikilinks(text: string): string {
+  return text.replace(WIKILINK_RE, (_, raw: string, label?: string) => {
+    if (label?.trim()) return label.trim()
+    const [target, heading] = raw.split('#', 2)
+    return [target?.trim() && documentName(target.trim()), heading?.trim()].filter(Boolean).join(' · ')
+  })
+}
+
+export function readablePath(uri: string) {
+  const [, lane, ...path] = uriSegments(uri)
+  return lane ? [lane === 'law' ? 'Rules' : 'Evidence', ...path].join(' / ').replace(/\.md$/, '') : uri
+}

@@ -1,5 +1,7 @@
 'use client'
 
+import { ToastProvider, useToast } from '@archwayai/ui/ui'
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { z } from 'zod'
 import type { KbProposeUpdateInput, ProposalDecision } from '@archwayai/kb-contract'
@@ -46,18 +48,25 @@ export interface AgentContext {
 }
 
 export interface StudioUi {
-  palette: boolean
   agent: boolean
+  task?: string
+  treeDocument?: string
   tree: boolean
-  shortcuts: boolean
+  shortcuts: boolean | 'account'
 }
 
-interface Toast {
-  id: number
-  text: string
+/** A filtered Map handoff belongs to this workspace. Never put typed searches in URLs. */
+export interface MapSelection {
+  key: string
+  query: string
+  status: string
+  type: string
+  uris: ReadonlySet<string>
 }
 
 interface KbContextValue {
+  selection: MapSelection | null
+  setSelection: (selection: MapSelection) => void
   client: KbClient
   /** Builds a Studio link. Standalone the base is ''; inside Console it is the app's mount path. */
   href: (path: string) => string
@@ -75,7 +84,12 @@ interface KbContextValue {
   shortcuts: boolean
   ui: StudioUi
   setUi: (patch: Partial<StudioUi>) => void
-  toast: Toast | null
+  writingQuestion: string
+  setWritingQuestion: (value: string) => void
+  question: string
+  setQuestion: (value: string) => void
+  questions: readonly string[]
+  setQuestions: (questions:readonly string[])=>void
   showToast: (text: string) => void
 }
 
@@ -101,7 +115,11 @@ const subscribeScope = (fn: () => void) => {
   }
 }
 
-export function KbProvider({
+export function KbProvider(props: Parameters<typeof WorkspaceProvider>[0]) {
+  return <ToastProvider><WorkspaceProvider {...props} /></ToastProvider>
+}
+
+function WorkspaceProvider({
   apiBaseUrl = '',
   linkBase = '',
   live: liveEnabled = true,
@@ -126,18 +144,17 @@ export function KbProvider({
     [client],
   )
   const [live, dispatch] = useReducer(liveReducer, INITIAL_LIVE)
-  const [ui, setUiState] = useState<StudioUi>({ palette: false, agent: false, tree: false, shortcuts: false })
-  const [toast, setToast] = useState<Toast | null>(null)
+  const [writingQuestion, setWritingQuestion] = useState('')
+  const [question, setQuestion] = useState('')
+  const [selection, setSelection] = useState<MapSelection | null>(null)
+  const [questions,setQuestions]=useState<readonly string[]>([])
+  const [ui, setUiState] = useState<StudioUi>({ agent: false, tree: false, shortcuts: false })
+  const notify = useToast()
   const [agentDoc, setAgentDoc] = useState<{ uri: string; title: string } | null>(null)
   const lastLocal = useRef(0)
   const retryRef = useRef<() => void>(() => {})
 
-  const showToast = useCallback((text: string) => setToast({ id: Date.now(), text }), [])
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 4000)
-    return () => clearTimeout(t)
-  }, [toast])
+  const showToast = useCallback((text: string) => notify({ title: text, durationMs: 4000 }), [notify])
 
   useEffect(() => {
     if (!liveEnabled || typeof EventSource === 'undefined') return
@@ -198,11 +215,11 @@ export function KbProvider({
       agent: { doc: agentDoc, setDoc: setAgentDoc },
       shortcuts,
       ui,
-      setUi: (patch) => setUiState((u) => ({ ...u, ...patch })),
-      toast,
+      setUi: (patch) => setUiState((u) => ({ ...u, ...patch, ...(patch.agent === false ? {task: ''} : {}) })),
+      selection, setSelection, writingQuestion, setWritingQuestion, question, setQuestion, questions,setQuestions,
       showToast,
     }
-  }, [client, linkBase, store, live, agentDoc, shortcuts, ui, toast, showToast])
+  }, [client, linkBase, store, live, agentDoc, shortcuts, ui, selection, writingQuestion, question, questions, showToast])
   return <KbContext.Provider value={value}>{children}</KbContext.Provider>
 }
 

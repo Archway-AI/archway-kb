@@ -19,6 +19,12 @@ import { ReplayPanel, TelemetryBlocks } from '../src/screens/RetrievalTelemetry.
 import type { KbPodRow } from '../src/kb/gaps.ts'
 import { V2, fixture, fixtureFetch } from './helpers.ts'
 
+// Render the panel slots inline for the server-side link probe. The real dialog is portaled in the browser.
+vi.mock('@archwayai/ui/ui', async (load) => ({
+  ...(await load<typeof import('@archwayai/ui/ui')>()),
+  SidePanel: ({ footer, children }: { footer: ReactNode; children: ReactNode }) => createElement('section', {}, footer, children),
+}))
+
 // Console mounts Studio under a path and owns routing: every link must carry the base exactly once,
 // and every plain click must reach the host's navigate with that same single-prefixed path.
 const BASE = '/apps/knowledge'
@@ -51,7 +57,8 @@ function embedded(ui: ReactElement) {
     found = anchors(ui)
     return null
   }
-  const wrap = (child: ReactNode) => createElement(HostNavigation, { pathname: '/doc/x', linkBase: BASE, navigate, children: createElement(KbProvider, { linkBase: BASE, live: false, children: child }) })
+  const wrap = (child: ReactNode) =>
+    createElement(HostNavigation, { pathname: '/doc/x', linkBase: BASE, navigate, children: createElement(KbProvider, { linkBase: BASE, live: false, children: child }) })
   const html = renderToStaticMarkup(wrap(ui))
   renderToStaticMarkup(wrap(createElement(Probe)))
   return { html, anchors: found, navigate }
@@ -107,18 +114,26 @@ describe('embedded links (linkBase + host navigate)', () => {
 
   it('DocBody: resolved wikilinks', () => {
     const target = 'pod://archway/law/runbooks/deploy-checklist.md'
-    const sections = [{ chunk_id: '019b4a2e-0000-7000-8000-000000000001', ord: 0, breadcrumb: 'Doc > Links', anchor: 'links', body: `See [[${target}|Deploy checklist]] and [[pod://archway/law/missing.md]].` }]
+    const sections = [
+      {
+        chunk_id: '019b4a2e-0000-7000-8000-000000000001',
+        ord: 0,
+        breadcrumb: 'Doc > Links',
+        anchor: 'links',
+        body: `See [[${target}|Deploy checklist]] and [[pod://archway/law/missing.md]].`,
+      },
+    ]
     const out = embedded(createElement(DocBody, { sections, title: 'Doc', tldr: '', knownUris: new Set([target]) }))
     expectSinglePrefixed(out, 1)
     expect(out.html).toContain(`<a href="${BASE}/doc/archway/law/runbooks/deploy-checklist.md">Deploy checklist</a>`)
     expect(out.html).toContain('ks-broken-link')
   })
 
-  it('Retrieval: winning section and every hit row', async () => {
+  it('Retrieval: winning section in the first of all linked hit rows', async () => {
     const current = await client.debugSearch({ query: 'release policy', limit: 20 })
     expect(current.hits.length).toBeGreaterThan(0)
     const out = embedded(createElement(Scores, { current, baseline: null, query: 'release policy', lensLabel: 'Default', focus: null, focusMiss: null }))
-    const internal = expectSinglePrefixed(out, current.hits.length + 1)
+    const internal = expectSinglePrefixed(out, current.hits.length)
     const top = current.hits[0]
     expect(internal[0]?.href).toBe(`${BASE}/doc/${top?.uri.slice('pod://'.length)}#${top?.anchor}`)
   })
@@ -130,7 +145,7 @@ describe('embedded links (linkBase + host navigate)', () => {
     const testIds = new Set(internal.map((a) => a['data-testid']))
     for (const tid of ['telemetry-new-doc', 'hot-doc', 'deadwood-health']) expect(testIds).toContain(tid)
     expect(out.html).toContain(`href="${BASE}/health?queue=orphans"`)
-    expect(internal.find((a) => a['data-testid'] === 'telemetry-new-doc')?.href).toMatch(new RegExp(`^${BASE}/new\\?title=`))
+    expect(internal.find((a) => a['data-testid'] === 'telemetry-new-doc')?.href).toMatch(new RegExp(`^${BASE}/new\\?question=1`))
 
     const event = t.recent_events.find((e) => e.sections.length > 0)
     if (!event) throw new Error('fixture has no resolved event')
@@ -146,7 +161,14 @@ describe('embedded links (linkBase + host navigate)', () => {
   })
 
   it('Graph SVG: every document node is a real link with role, tab stop and name', () => {
-    const nodes = fixture.docs.map((d) => ({ uri: d.uri, title: d.meta.title, pod: d.uri.split('/')[2], doc_type: d.meta.type, lane: d.meta.lane, lifecycle: d.meta.lifecycle })) as GNode[]
+    const nodes = fixture.docs.map((d) => ({
+      uri: d.uri,
+      title: d.meta.title,
+      pod: d.uri.split('/')[2],
+      doc_type: d.meta.type,
+      lane: d.meta.lane,
+      lifecycle: d.meta.lifecycle,
+    })) as GNode[]
     const byUri = new Map(nodes.map((n) => [n.uri, n]))
     const model = neighbourhoodView({ focus: byUri.get(V2) as GNode, byUri, edges: fixture.edges })
     const hrefFor = (n: ViewNode) => (n.uri && n.kind === 'doc' ? `/graph?mode=neighbourhood&focus=${encodeURIComponent(n.uri)}` : null)
@@ -171,7 +193,8 @@ describe('embedded links (linkBase + host navigate)', () => {
   it('Pods: the pod card title opens its Library', async () => {
     const { pods } = await client.listPods()
     const pod = pods[0] as KbPodRow
-    const [title] = expectSinglePrefixed(embedded(createElement(PodCard, { pod, canManage: false })), 1)
+    const [title, open] = expectSinglePrefixed(embedded(createElement(PodCard, { pod, canManage: false })), 2)
+    expect(open?.href).toBe(title?.href)
     expect(title?.['data-testid']).toBe('pod-title')
     expect(title?.href).toBe(`${BASE}/library?pod=${encodeURIComponent(pod.slug)}`)
   })
@@ -188,12 +211,46 @@ describe('embedded links (linkBase + host navigate)', () => {
   })
 
   it('Library preview: Open goes through the host', () => {
-    const row = { uri: V2, document: fixture.byUri.get(V2)?.meta, size_bytes: 1, dated_headers: 0, supersession_phrases: 0, broken_links: 0, unnormalized_edges: 0, updated_at: '2026-12-20T09:00:00Z' }
-    const props = { row, trigger: {} as HTMLElement, podLabel: 'Archway', degrees: { inbound: 4, outbound: 2 }, href: '/doc/archway/law/policies/release-policy-v2.md', now: Date.parse('2026-12-24T00:00:00Z'), onClose: () => {} }
+    const row = {
+      uri: V2,
+      document: fixture.byUri.get(V2)?.meta,
+      size_bytes: 1,
+      dated_headers: 0,
+      supersession_phrases: 0,
+      broken_links: 0,
+      unnormalized_edges: 0,
+      updated_at: '2026-12-20T09:00:00Z',
+    }
+    const props = {
+      row,
+      trigger: {} as HTMLElement,
+      podLabel: 'Archway',
+      degrees: { inbound: 4, outbound: 2 },
+      href: '/doc/archway/law/policies/release-policy-v2.md',
+      now: Date.parse('2026-12-24T00:00:00Z'),
+      onClose: () => {},
+    }
     const out = embedded(createElement(PreviewPopover, props as Parameters<typeof PreviewPopover>[0]))
     const [open] = expectSinglePrefixed(out, 1)
     expect(open?.['data-testid']).toBe('preview-open')
-    expect(out.html).toContain('role="dialog"')
-    expect(out.html).toContain('data-testid="preview-inbound">4<')
+    expect(out.html).toContain('data-testid="library-preview-popover"')
+    expect(out.html).toContain('data-testid="preview-inbound">4 documents<')
   })
+})
+
+import { ListTwin } from '../src/components/ListTwin.tsx'
+
+it('shows collection and kind in Connections without exposing a hidden target', () => {
+  const focus = { uri: V2, title: 'Release' }
+  const model = neighbourhoodView({
+    focus, byUri: new Map([[V2, focus]]), edges: [],
+    ghosts: [{ src_uri: V2, dst_uri: 'pod://private/law/secret.md', kind: 'cites', reason: 'hidden' }],
+  })
+  const table = embedded(createElement(ListTwin, { model: model.listModel })).html
+  expect(table).toContain('Collection')
+  expect(table).toContain('Kind')
+  for (const html of [table, embedded(createElement(GraphSvg, { model, hrefFor: () => null })).html]) {
+    expect(html).toContain('One document you cannot see')
+    expect(html).not.toContain('secret.md')
+  }
 })

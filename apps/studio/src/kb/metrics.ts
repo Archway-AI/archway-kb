@@ -25,7 +25,7 @@ const fromQueue = (q: HygieneQueue): MetricDef => ({
 
 export const ORPHANS_METRIC: MetricDef = {
   id: 'orphans',
-  label: 'Orphans',
+  label: 'Not linked to anything',
   description: 'Documents with no typed link in or out.',
   rows: (rows, _now, ctx) => (ctx?.orphanUris ? rows.filter((r) => ctx.orphanUris?.has(r.uri)) : null),
   reason: () => 'no links in or out',

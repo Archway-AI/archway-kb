@@ -1,0 +1,14 @@
+.ks-changes p {
+  padding: 0.6rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--ds-subtle);
+}
+.ks-changes [data-op='del'] {
+  color: var(--ds-muted);
+  text-decoration: line-through;
+}
+.ks-changes strong {
+  margin-right: 0.5rem;
+}
+.ks-editor__side .ks-changes { max-height: 24rem; overflow: auto; }

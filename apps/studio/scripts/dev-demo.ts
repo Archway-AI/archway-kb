@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 const prod = process.argv.includes('--prod')
 const fixturePort = process.env.KB_FIXTURE_PORT ?? '4111'
 const studioPort = process.env.STUDIO_PORT ?? '4110'
-const env = { ...process.env, KB_FIXTURE_PORT: fixturePort, KB_API_URL: process.env.KB_API_URL ?? `http://127.0.0.1:${fixturePort}` }
+const env = { ...process.env, KB_STUDIO_DEMO: process.env.KB_API_URL ? '0' : '1', KB_FIXTURE_PORT: fixturePort, KB_API_URL: process.env.KB_API_URL ?? `http://127.0.0.1:${fixturePort}` }
 
 const children: ChildProcess[] = [
   spawn(process.execPath, ['fixture/server.ts'], { stdio: 'inherit', env }),

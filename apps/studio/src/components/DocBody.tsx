@@ -1,5 +1,6 @@
 'use client'
 
+import { Disclosure } from '@archwayai/ui/ui'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { z } from 'zod'
@@ -22,16 +23,17 @@ function linkify(body: string, knownUris: ReadonlySet<string>): string {
 }
 
 const components: Components = {
-  a({ href = '', children }) {
+  a({ href = '', children, id, 'aria-label':label }) {
     if (href.startsWith(BROKEN)) {
       return (
         <span className="ks-broken-link" title={`Broken link: ${decodeURIComponent(href.slice(BROKEN.length))}`}>
-          {children}
+          {children} (broken link)
         </span>
       )
     }
     // react-markdown empties unsafe URLs such as javascript:. A `//` URL is another host.
     if (!href) return <span>{children}</span>
+    if (href.startsWith('#')) return <a href={href} id={id} aria-label={label}>{children}</a>
     // A same-origin path is a Studio route: StudioLink adds the link base and, embedded, calls the host.
     if (href.startsWith('/') && !href.startsWith('//')) return <StudioLink href={href}>{children}</StudioLink>
     return (
@@ -85,14 +87,11 @@ export function DocBody({
           if (showHeading && isRedundantRelated(heading, s.body, connected)) {
             return (
               <section key={s.chunk_id} id={s.anchor} className="ks-doc-section" data-chunk-id={s.chunk_id}>
-                <details className="ks-doc-related" data-testid="related-collapsed">
-                  <summary>
-                    {heading} <span className="ks-dim">· already in Connections</span>
-                  </summary>
+                <Disclosure className="ks-doc-related" data-testid="related-collapsed" summary={<>{heading} <span className="ks-dim">· already in Connections</span></>}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
                     {linkify(s.body, knownUris)}
                   </ReactMarkdown>
-                </details>
+                </Disclosure>
               </section>
             )
           }

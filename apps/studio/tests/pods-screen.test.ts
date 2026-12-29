@@ -5,6 +5,7 @@ import { createFixtureHandler } from '../fixture/server.ts'
 import { createKbClient } from '../src/kb/client.ts'
 import type { KbPodRow } from '../src/kb/gaps.ts'
 import {
+  CollectionAddresses,
   ConnectSnippets,
   EMPTY_ATTACH_FORM,
   IndexSummaryView,
@@ -30,20 +31,26 @@ describe('pods list', () => {
     const globex = pods.find((p) => p.slug === 'globex') as KbPodRow
     const out = renderToStaticMarkup(createElement(PodCard, { pod: globex, canManage: true, onDetach: async () => null }))
     expect(out).toContain('Clients · Globex')
-    expect(out).toContain('<p class="ks-mono ks-dim ks-pods__slug">globex</p>')
+    const addresses = renderToStaticMarkup(createElement(CollectionAddresses, { pods }))
+    expect(addresses).toContain('<code>globex</code>')
+    expect(addresses.match(/For developers/g)).toHaveLength(1)
+    expect(out).not.toContain('For developers')
+    expect(out).toContain('Shared · Linked folder')
+    expect(out).toContain(`>${globex.document_count}</td>`)
     expect(out).toContain('external')
-    expect(out).toContain('read-only')
-    expect(out).toContain('/srv/pods/globex-site')
+    expect(out).toContain('Read only')
+    expect(addresses).toContain('/srv/pods/globex-site')
     expect(out).toContain('data-testid="detach"')
 
     const local = renderToStaticMarkup(createElement(PodCard, { pod: pods[0] as KbPodRow, canManage: true, onDetach: async () => null }))
-    expect(local).toContain('local')
+    expect(local).toContain('Local folder')
     expect(local).not.toContain('data-testid="detach"')
   })
 
   it('hides operator paths and controls from other principals', async () => {
     const { pods, can_manage } = await fresh(false).listPods()
     expect(can_manage).toBe(false)
+    expect(renderToStaticMarkup(createElement(CollectionAddresses, { pods }))).not.toContain('/srv/')
     expect(pods.every((p) => p.path === null && p.subdir === null)).toBe(true)
     const out = renderToStaticMarkup(createElement(PodCard, { pod: pods.find((p) => p.external) as KbPodRow, canManage: false }))
     expect(out).not.toContain('detach')
@@ -106,7 +113,7 @@ describe('re-index', () => {
     const out = renderToStaticMarkup(createElement(IndexSummaryView, { summary: full }))
     expect(out).toContain('data-mode="full"')
     expect(out).toContain('1,500')
-    expect(out).toContain(`${full.elapsed_ms.toLocaleString()}<span class="ks-pods__unit"> ms</span>`)
+    expect(out).toContain(`${(full.elapsed_ms / 1000).toLocaleString()}<span class="ks-pods__unit"> s</span>`)
   })
 })
 
@@ -172,13 +179,13 @@ describe('PR-3C pods polish', () => {
   it('hints before attaching a pod outside the principal allowlist', () => {
     expect(principalPodHint(null, 'northstar-cdp')).toBeNull()
     expect(principalPodHint(['archway', 'globex'], 'globex')).toBeNull()
-    expect(principalPodHint(['archway'], 'northstar-cdp')).toBe("Note: this pod will be mounted, but won't appear in your view until northstar-cdp is added to your principal's pods list.")
-    expect(principalPodHint(['archway'], ' ')).toContain('your principal lists its pods (archway)')
+    expect(principalPodHint(['archway'], 'northstar-cdp')).toBe("You can add this collection. To see it, your account must list northstar-cdp.")
+    expect(principalPodHint(['archway'], ' ')).toContain('Your account lists these collections (archway)')
   })
 
   it('warns a `*` principal that a personal pod stays out of view unless named', () => {
-    expect(personalPodHint(null, 'personal')).toContain('excludes personal pods')
-    expect(personalPodHint(undefined, 'personal')).toContain("listed explicitly in your principal's pods")
+    expect(personalPodHint(null, 'personal')).toContain('excludes personal collections')
+    expect(personalPodHint(undefined, 'personal')).toContain("listed explicitly for your account")
     expect(personalPodHint(null, 'shared')).toBeNull()
     expect(personalPodHint(null, '')).toBeNull()
     expect(personalPodHint(['personal-sam'], 'personal')).toBeNull()

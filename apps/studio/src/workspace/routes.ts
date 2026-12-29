@@ -103,13 +103,24 @@ export function knowledgeNav(state: { openProposals: number | null; docCount: nu
       items: [
         { id: 'home', label: 'Home', href: '/', icon: 'home' },
         { id: 'library', label: 'Library', href: '/library', icon: 'library', ...(state.docCount !== null ? { badge: state.docCount } : {}) },
-        { id: 'graph', label: 'Graph', href: '/graph', icon: 'graph' },
-        { id: 'proposals', label: 'Proposals', href: '/proposals', icon: 'proposals', ...(state.openProposals ? { badge: state.openProposals } : {}) },
-        { id: 'health', label: 'Health', href: '/health', icon: 'health' },
+        { id: 'proposals', label: 'Proposals', href: '/proposals', icon: 'proposals', ...(state.openProposals !== null ? { badge: state.openProposals } : {}) },
       ],
     },
-    { group: 'Agents', items: [{ id: 'retrieval', label: 'Retrieval', href: '/retrieval', icon: 'retrieval' }] },
-    { group: 'Settings', items: [{ id: 'pods', label: 'Pods & settings', href: '/pods', icon: 'pods' }] },
+    {
+      group: 'Check',
+      items: [
+        { id: 'health', label: 'Health', href: '/health', icon: 'health' },
+        { id: 'graph', label: 'Map', href: '/graph', icon: 'graph' },
+        { id: 'retrieval', label: 'Search tests', href: '/retrieval', icon: 'retrieval' },
+      ],
+    },
+    {
+      group: 'Knowledge settings',
+      items: [
+        { id: 'pods', label: 'Collections', href: '/pods', icon: 'pods' },
+        { id: 'setup', label: 'Connect agents', href: '/pods?connect=1' },
+      ],
+    },
   ]
 }
 
@@ -132,12 +143,12 @@ export const SCREEN_TITLE: Record<StudioScreen, string> = {
   home: 'Home',
   library: 'Library',
   doc: 'Document',
-  graph: 'Graph',
+  graph: 'Map',
   proposals: 'Proposals',
   health: 'Health',
-  retrieval: 'Retrieval',
-  pods: 'Pods & settings',
-  setup: 'Day-0 setup',
+  retrieval: 'Search tests',
+  pods: 'Collections',
+  setup: 'Set up Knowledge',
   new: 'New document',
   edit: 'Edit',
 }

@@ -74,7 +74,7 @@ export interface TriageKeyActions {
 }
 
 const isTyping = (t: EventTarget | null) =>
-  typeof HTMLElement !== 'undefined' && t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable="true"], dialog[open]')
+  typeof HTMLElement !== 'undefined' && t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable="true"], dialog[open], [role="dialog"]')
 
 /**
  * Binds the Proposals triage keys (j k a d e o) on `target`. With `enabled` false (Studio embedded in a

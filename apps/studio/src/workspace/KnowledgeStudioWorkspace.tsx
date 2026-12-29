@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect } from 'react'
-import { StudioHeader, StudioOverlays } from '../components/StudioShell.tsx'
-import { useKb, usePodScope, type AgentContext } from '../kb/context.tsx'
+import { Browse, StudioShell, StudioOverlays } from '../components/StudioShell.tsx'
+import { StudioLink, useDocIndex, useKb, usePodScope, type AgentContext } from '../kb/context.tsx'
 import type { HostNavigate } from '../kb/navigation.tsx'
 import type { ThemeMode } from '../kb/theme.ts'
 import { DocScreen } from '../screens/DocView.tsx'
@@ -16,7 +16,7 @@ import { PodsScreen } from '../screens/Pods.tsx'
 import { PodsSetupScreen } from '../screens/PodsSetup.tsx'
 import { ProposalsScreen } from '../screens/Proposals.tsx'
 import { RetrievalScreen } from '../screens/Retrieval.tsx'
-import { canonicalView, showsLibraryTree, studioPath, type CanonicalView, type StudioView } from './routes.ts'
+import { canonicalView, studioPath, type CanonicalView, type StudioView } from './routes.ts'
 import { StudioRoot } from './StudioRoot.tsx'
 
 export interface KnowledgeStudioWorkspaceProps {
@@ -29,7 +29,7 @@ export interface KnowledgeStudioWorkspaceProps {
   linkBase?: string
   /** Host router. Receives the full href (linkBase included). Without it Studio uses the Next router. */
   navigate?: HostNavigate
-  /** 'none': the host owns all chrome. 'header': Studio renders its own 56px header row. */
+  /** 'none': the host owns all chrome. 'header': Studio provides the shared frame. */
   chrome?: 'none' | 'header'
   /** Host-controlled light or dark, applied to Studio's own subtree. Default 'light'. Studio never stores a theme. */
   mode?: ThemeMode
@@ -57,7 +57,7 @@ export function StudioScreenFor({ view }: { view: CanonicalView }) {
     case 'retrieval':
       return <RetrievalScreen />
     case 'pods':
-      return <PodsScreen />
+      return <PodsScreen embedded />
     case 'setup':
       return <PodsSetupScreen />
     case 'new':
@@ -78,37 +78,38 @@ function AgentContextBridge({ onAgentContext }: { onAgentContext: (context: Agen
   return null
 }
 
-function EmbeddedBrowse() {
-  const { ui, setUi } = useKb()
+function EmbeddedLibraryTitle() {
+  const index = useDocIndex()
   return (
     <div className="ks-embed__bar">
-      <button type="button" className="ks-btn" onClick={() => setUi({ tree: !ui.tree })} aria-expanded={ui.tree} data-testid="browse-button">
-        Browse <kbd className="ks-kbd">[</kbd>
-      </button>
+      <h1>Library</h1>
+      {index.status !== 'error' && index.data?.rows.length !== 0 && (
+        <StudioLink className="ks-btn ks-btn--primary" href="/new">New document</StudioLink>
+      )}
+      <Browse embedded />
     </div>
   )
 }
 
-/**
- * Studio for Console (archway.console-app.v1, tier 1). No rail and no auth of its own: the host owns
- * navigation (see knowledgeNav) and passes the current view. With chrome 'header' Studio draws its
- * header row; with 'none' only a Browse button for the library tree on library and doc views.
- */
 export function KnowledgeStudioWorkspace({ view, search = '', apiBaseUrl = '', linkBase = '', navigate, chrome = 'none', mode = 'light', shortcuts = false, onAgentContext }: KnowledgeStudioWorkspaceProps) {
   const canonical = canonicalView(view)
   const path = studioPath(canonical).split('?')[0] ?? '/'
-  const tree = showsLibraryTree(canonical)
+  const content = <main className="ks-content" data-screen={canonical.screen}>
+    <StudioScreenFor view={canonical} />
+  </main>
   // The theme attributes sit on Studio's own roots, so `mode` themes Studio whatever the host's <html> says.
   return (
     <StudioRoot apiBaseUrl={apiBaseUrl} linkBase={linkBase} mode={mode} location={{ pathname: path, search }} navigate={navigate} shortcuts={shortcuts}>
       <div className="ks-embed" data-chrome={chrome} data-ds-theme="archway" data-ds-mode={mode}>
-        {chrome === 'header' ? <StudioHeader agentButton={!onAgentContext} browse={tree} /> : tree ? <EmbeddedBrowse /> : null}
-        <main className="ks-content" data-screen={canonical.screen}>
-          <StudioScreenFor view={canonical} />
-        </main>
-      </div>
-      <div className="ks-embed__overlays" data-ds-theme="archway" data-ds-mode={mode}>
-        <StudioOverlays agent={!onAgentContext} shortcuts={shortcuts} />
+        {chrome === 'header' ? (
+          <StudioShell embedded agent={!onAgentContext}>{content}</StudioShell>
+        ) : <>
+          {canonical.screen === 'library' && <EmbeddedLibraryTitle />}
+          {content}
+          <div className="ks-embed__overlays">
+            <StudioOverlays agent={!onAgentContext} shortcuts={shortcuts} />
+          </div>
+        </>}
       </div>
       {onAgentContext ? <AgentContextBridge onAgentContext={onAgentContext} /> : null}
     </StudioRoot>
