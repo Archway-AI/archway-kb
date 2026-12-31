@@ -1,5 +1,10 @@
 # Archway Knowledge (`archway-kb`)
 
+[![CI](https://github.com/Archway-AI/archway-kb/actions/workflows/ci.yml/badge.svg)](https://github.com/Archway-AI/archway-kb/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-dea584.svg)](Cargo.toml)
+[![PostgreSQL 18 FORCE RLS](https://img.shields.io/badge/PostgreSQL%2018-FORCE%20RLS-336791.svg)](packages/kb-contract/sql/)
+
 **An open-source, governed knowledge engine for AI agents and the people who work with them.** Your knowledge stays in plain Git Markdown. A single Rust binary lints, indexes and searches it in SQLite, serves a 4-tool MCP server to agents and an HTTP API to a browser Studio for people, and ships a PostgreSQL 18 schema for shared, multi-tenant deployments.
 
 Apache-2.0 · Single binary, zero infrastructure · Works offline (BM25 lexical floor with no model weights) · Multi-pod isolation
@@ -69,7 +74,7 @@ Commands without `--vault` resolve the vault from `ARCHWAY_KB_VAULT`, then `./ar
 
 AI agent "memory" projects routinely fail in production for four predictable reasons:
 
-1. **Vector swamps:** Mixing curated policies, live customer PII, raw tool stdout spam, and source code into one vector index bloats storage `20–40×`, leaks private data across tenants, and degrades search precision.
+1. **Vector swamps:** Mixing curated policies, live customer PII, raw tool stdout spam, and source code into one vector index bloats storage `20 to 40x`, leaks private data across tenants, and degrades search precision.
 2. **Pull-only retrieval loses to `grep`:** Agents ignore slow search tools with 100+ MCP verbs and fall back to raw `grep`, missing governing decisions or reading stale drafts.
 3. **Unmeasured write paths:** Wiki governance enforced only by prose lets agents silently overwrite policy or append chronological logs onto canonical pages until pages bloat to 500 KB and contradict themselves.
 4. **Desktop-app lock-in:** Relying on desktop note apps and auto-commit plugins causes two-writer Git hazards, broken wikilink renames, and zero visibility into what agents actually retrieve.
@@ -80,24 +85,13 @@ AI agent "memory" projects routinely fail in production for four predictable rea
 
 ## How It Fits Together
 
-```text
-              Claude Code · Codex · Cursor · Any MCP Client          People (browser)
-                                    │                                       │
-                       stdio MCP: archway-kb mcp                Knowledge Studio (apps/studio)
-          kb_search · kb_read · kb_context · kb_propose_update     http://127.0.0.1:4110
-                                    │                                       │
-                                    │                    HTTP JSON + SSE: archway-kb serve
-                                    │                          http://127.0.0.1:7317
-                                    └─────────────────┬─────────────────────┘
-                                                      │
-                                   archway-kb engine (Rust, single binary)
-                         lint · index · search · context · proposals · rename
-                                                      │
-                       ┌──────────────────────────────┴──────────────────────────────┐
-                       │                                                             │
-          Canonical law & evidence: Git Markdown pods            Derived index (disposable)
-          <pod>/law/...  <pod>/evidence/...                       SQLite FTS5 + optional vectors,
-          one repository per pod, if you like                     or PostgreSQL 18 (FORCE RLS)
+```mermaid
+flowchart LR
+  AGENTS["Claude Code, Codex, Cursor, MCP Clients"] -->|"stdio MCP: archway-kb mcp"| ENGINE["archway-kb Engine (Rust single binary)"]
+  PEOPLE["People (Browser)"] --> STUDIO["Knowledge Studio (apps/studio, 127.0.0.1:4110)"]
+  STUDIO -->|"HTTP JSON + SSE: archway-kb serve (127.0.0.1:7317)"| ENGINE
+  ENGINE <--> GIT["Git Markdown Pods (law and evidence)"]
+  ENGINE --> INDEX["Derived Index (SQLite FTS5 + optional vectors, or PostgreSQL 18 FORCE RLS)"]
 ```
 
 This repository is **Layer 1: Law & Evidence**: curated policies, decisions, runbooks and dated captures, kept as Git Markdown pods and changed only through reviewable `kb_propose_update` proposals.
@@ -219,7 +213,7 @@ The hub attaches it and may override how it appears locally:
 ```toml
 # archway-kb.toml at the hub root (multi-pod mode: no top-level `pod`)
 [pods.archway]
-path = "../archway-kb-archway"      # absolute, or relative to the hub
+path = "../my-kb"                   # absolute, or relative to the hub
 
 [pods.globex]
 path = "/srv/repos/globex-site"
@@ -271,7 +265,7 @@ Benchmark results and hardware notes are in [bench/README.md](bench/README.md).
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) for architecture boundaries and the checks to run before opening a pull request. Report security issues privately as described in [SECURITY.md](SECURITY.md#reporting-a-vulnerability).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, DCO sign-off, and verification commands, and [AGENTS.md](AGENTS.md) for architecture boundaries. Report security issues privately as described in [SECURITY.md](SECURITY.md#reporting-a-vulnerability).
 
 ---
 
