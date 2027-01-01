@@ -3,7 +3,7 @@
 import { KbHttpError } from '../kb/client.ts'
 import { BookOpen, Search } from 'lucide-react'
 import { Demo } from './Demo.tsx'
-import { useContext, useEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { AppFrame, type FrameIconName } from '@archwayai/ui/frame'
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, type SelectFieldProps, Dialog, DialogContent, DialogTitle } from '@archwayai/ui/ui'
 import { StudioLink, useBases, useDocIndex, useKb, useLiveStatus, usePodScope, useProposals, useStudioLocation, useStudioNavigate } from '../kb/context.tsx'
@@ -79,11 +79,13 @@ export function StatusPill() {
   )
 }
 
-export function ToolbarSelect({ options, value, onValueChange, className, ...props }: SelectFieldProps) {
+type CollectionTrigger = { triggerRef?: RefObject<HTMLButtonElement | null> }
+
+export function ToolbarSelect({ options, value, onValueChange, className, placeholder, triggerRef, ...props }: SelectFieldProps & CollectionTrigger) {
   return (
     <div className={className ?? 'inline-flex'}>
       <Select value={value} onValueChange={onValueChange}>
-        <SelectTrigger {...props}><SelectValue /></SelectTrigger>
+        <SelectTrigger {...props} ref={triggerRef}><SelectValue placeholder={placeholder} /></SelectTrigger>
         <SelectContent>
           {options.map(option => (
             <SelectItem key={option.value} value={option.value} disabled={option.disabled}>{option.label}</SelectItem>
@@ -94,18 +96,29 @@ export function ToolbarSelect({ options, value, onValueChange, className, ...pro
   )
 }
 
-export function ScopeSwitcher() {
+export function ScopeSwitcher({ triggerRef }: CollectionTrigger) {
+  const fallback = useRef<HTMLButtonElement>(null)
+  const trigger = triggerRef ?? fallback
   const bases = useBases()
   const { podScope, setPodScope } = usePodScope()
   const options = bases.status === 'ready' ? bases.data.bases : []
-  const known = podScope && options.some((b) => b.slug === podScope) ? podScope : ''
+  const unresolved = podScope && !options.some((b) => b.slug === podScope)
+  const placeholder = bases.status === 'loading' ? 'Loading collection…' : 'Collection name unavailable'
   return (
-    <ToolbarSelect
-      aria-label="Collection"
-      value={known || '*'}
-      onValueChange={(v) => setPodScope(v === '*' ? null : v)}
-      options={[{ value: '*', label: 'All collections' }, ...options.map((b) => ({ value: b.slug, label: podLabel(b) }))]}
-    />
+    <>
+      <ToolbarSelect
+        triggerRef={trigger}
+        aria-label={unresolved ? placeholder : 'Collection'}
+        placeholder={placeholder}
+        value={unresolved ? '' : podScope ?? '*'}
+        onValueChange={(v) => setPodScope(v === '*' ? null : v)}
+        options={[{ value: '*', label: 'All collections' }, ...options.map((b) => ({ value: b.slug, label: podLabel(b) }))]}
+      />
+      {bases.status === 'error' && <Button aria-label="Try again to load collection names" onClick={() => {
+        trigger.current?.focus()
+        bases.reload()
+      }}>Try again</Button>}
+    </>
   )
 }
 

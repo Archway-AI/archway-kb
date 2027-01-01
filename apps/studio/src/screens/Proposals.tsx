@@ -1,5 +1,6 @@
 'use client'
 
+import { ZodError } from 'zod'
 import { ChevronRight, Pencil, Search } from 'lucide-react'
 import { Badge, Disclosure, EmptyState } from '@archwayai/ui/ui'
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter, SelectField } from '@archwayai/ui/ui'
@@ -8,11 +9,11 @@ import { ChangedLines } from '../components/ChangedLines.tsx'
 import { FiledTime, InboxTime } from '../components/FiledTime.tsx'
 import { Demo } from '../components/Demo.tsx'
 import { ScopeSwitcher } from '../components/StudioShell.tsx'
-import { useContext, useRef, useCallback, useEffect, useMemo, useState } from 'react'
+import { useContext, useId, useRef, useCallback, useEffect, useMemo, useState } from 'react'
 import type { z } from 'zod'
 import { DECLINE_CODES, type DeclineCode, type KbProposal, type ProposalDecision } from '@archwayai/kb-contract'
 import { Chip, type ChipTone } from '../components/Chips.tsx'
-import { ErrorState, Loading } from '../components/States.tsx'
+import { ErrorState, Loading, SlowRead, failureReason } from '../components/States.tsx'
 import { KbHttpError, type KbClient } from '../kb/client.ts'
 import { StudioLink, useAsync, useBases, useDocIndex, useKb, useKbActions, usePodScope, usePods, useProposals, useStudioNavigate } from '../kb/context.tsx'
 import { UnderlineTabs } from '../components/UnderlineTabs.tsx'
@@ -40,7 +41,7 @@ function useApproval() {
 export const PROPOSAL_TABS = ['open', 'accepted', 'declined', 'withdrawn', 'all'] as const
 export type ProposalTab = (typeof PROPOSAL_TABS)[number]
 
-const TAB_LABEL: Record<ProposalTab, string> = { open: 'Open', accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn', all: 'All' }
+const TAB_LABEL: Record<ProposalTab, string> = { open: 'Open', accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn', all: 'Closed' }
 const STATUS_TONE: Record<Status, ChipTone> = { open: 'info', accepted: 'success', declined: 'neutral', withdrawn: 'neutral' }
 
 export const DECLINE_LABEL: Record<DeclineCode, string> = {
@@ -140,6 +141,12 @@ function reasonForReview(p: Proposal) {
   return renameRequest(p) ?? p.rationale.replace(/pod:\/\/[^\s]+/g, readablePath)
 }
 
+const LINT_UNCHECKED = 'Lint not checked'
+
+function lintErrorLabel(count: number) {
+  return `${count} lint error${count === 1 ? '' : 's'}`
+}
+
 function ProposalItem({
   p,
   selected,
@@ -177,10 +184,11 @@ function ProposalItem({
       <span className="ks-chips">
         {p.status !== 'open' && !p.target_document_id ? <Chip value="New document" /> : null}
         {p.decline_code && <span className="ks-visually-hidden">{DECLINE_LABEL[p.decline_code]}</span>}
+        {p.status === 'open' && lintErrors == null && <Chip tone="warning" value={LINT_UNCHECKED} />}
         {lintErrors ? (
           <span className="ks-chip" data-tone="danger" data-testid="lint-badge">
             <span className="ks-chip__value">
-              {lintErrors} lint error{lintErrors === 1 ? '' : 's'}
+              {lintErrorLabel(lintErrors)}
             </span>
           </span>
         ) : null}
@@ -500,6 +508,7 @@ export function NewDocumentView({ markdown }: { markdown: string }) {
 
 export function DecisionPanel({
   busy,
+  lintErrors,
   title = 'this proposal',
   newDocument = false,
   ready = false,
@@ -508,6 +517,7 @@ export function DecisionPanel({
   onDecide,
 }: {
   busy: boolean
+  lintErrors?: number | null
   title?: string
   newDocument?: boolean
   ready?: boolean
@@ -515,6 +525,8 @@ export function DecisionPanel({
   hold?: string | undefined
   onDecide: (decision: 'accept' | 'decline', code: DeclineCode | '', note: string) => void
 }) {
+  const lintId = useId()
+  const lintNotice = lintErrors == null ? LINT_UNCHECKED : lintErrors > 0 ? lintErrorLabel(lintErrors) : null
   const effect = useApproval()
   const approval = useContext(Demo) && !newDocument ? 'In sample data, approval updates this document immediately.' : effect
   const [declining, setDeclining] = useState(false)
@@ -534,8 +546,10 @@ export function DecisionPanel({
       {!ready && <p className="ks-muted">Approval is unavailable until the current document loads and you can review the change.</p>}
       {hold && <p className="ks-muted">{hold}</p>}
       {readOnly && <p className="ks-notice" data-tone="danger"><strong>This collection is read only</strong> <span className="ks-muted">You can still decline with decision access.</span></p>}
+      {lintNotice && <p id={lintId} className="ks-notice" data-tone="warning" role="status">{lintNotice}</p>}
       <div className="ks-proposals__decide-row">
-        <button type="button" className={declining ? 'ks-btn' : 'ks-btn ks-btn--primary'} disabled={busy || !ready || readOnly || !!hold} onClick={() => onDecide('accept', '', note)} data-testid="accept">
+        <button type="button" className={declining ? 'ks-btn' : 'ks-btn ks-btn--primary'} aria-describedby={lintNotice ? lintId : undefined}
+          disabled={busy || !ready || readOnly || !!hold} onClick={() => onDecide('accept', '', note)} data-testid="accept">
           {newDocument ? 'Approve new document' : 'Approve change'}
         </button>
         <Button
@@ -596,6 +610,16 @@ export function DecisionPanel({
       </Dialog>
     </div>
   )
+}
+
+function documentRecovery(error: Error) {
+  if (error instanceof ZodError) return failureReason(error)
+  if (error instanceof KbHttpError) {
+    if (error.status === 401) return 'Open Knowledge from Console to sign in.'
+    if (error.status === 403) return 'Ask an administrator for access.'
+    return 'Try again later. If this continues, ask an administrator for help.'
+  }
+  return 'Check your connection and try again.'
 }
 
 export function ProposalsScreen() {
@@ -669,6 +693,7 @@ function Inbox({ requested }: { requested: string | null }) {
 
   // Embedded in a host (Console) that owns its keys, Studio registers no triage keys at all.
   const { shortcuts, client } = useKb()
+  const collection = useRef<HTMLButtonElement>(null)
   const opener = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const detail = () => document.querySelector('[data-testid="proposal-detail"]')
@@ -704,6 +729,12 @@ function Inbox({ requested }: { requested: string | null }) {
   if (res.status === 'loading') return <Loading onRetry={res.reload} label="Loading proposals…" />
   if (res.status === 'error') return <ErrorState error={res.error} onRetry={res.reload} />
 
+  const scopePending = !!podScope && index.status !== 'ready'
+  const needsDocuments = scopePending || shown.some((p) => p.status === 'open')
+  const retryDocuments = () => {
+    collection.current?.focus()
+    index.reload()
+  }
   const more = res.data.nextCursor !== null
   const openCount = !more ? counts.open : counts.open > 0 ? `${counts.open}+` as const : undefined
   const loadMore = async () => {
@@ -818,20 +849,37 @@ function Inbox({ requested }: { requested: string | null }) {
           tabs={PROPOSAL_TABS.map((t) => ({
             id: t,
             label: TAB_LABEL[t],
-            count: t === 'open' ? openCount : t === 'all' && !more ? counts.all : undefined,
-            title: !more ? TAB_LABEL[t] + ' ' + counts[t] : undefined,
+            count: scopePending ? undefined : t === 'open' ? openCount : t === 'all' && !more ? counts.all : undefined,
+            title: !scopePending && !more ? TAB_LABEL[t] + ' ' + counts[t] : undefined,
             testId: `tab-${t}`,
           }))}
         />
-        {more && !moreError && <p className="ks-muted ks-proposals__partial">Counts cover the proposals loaded so far.</p>}
+        {more && !scopePending && !moreError && <p className="ks-muted ks-proposals__partial">Counts cover the proposals loaded so far.</p>}
         <div className="ks-proposal-scope">
-          <div className="ks-scope"><ScopeSwitcher /></div>
+          <div className="ks-scope"><ScopeSwitcher triggerRef={collection} /></div>
           {tab === 'open' && shown.length > 0 && <Button aria-pressed={grouped} onClick={() => setGrouped(!grouped)}>
             {grouped ? 'Show one list' : 'Review several'}
           </Button>}
         </div>
       </div>
-      {podScope && <p>Showing only proposals with a known target in this collection. Choose All collections for new documents and unavailable targets.</p>}
+      {needsDocuments && index.status === 'error' && (
+        <div className="ks-notice ks-load-more" data-tone="danger" role="alert">
+          <div>
+            <strong>Could not load the document list.</strong>
+            <p>{scopePending
+              ? 'We can’t tell which proposals belong to this collection.'
+              : 'Open proposals have not been checked.'} {documentRecovery(index.error)}</p>
+          </div>
+          <Button onClick={retryDocuments}>Try again</Button>
+        </div>
+      )}
+      {needsDocuments && index.status === 'loading' && (
+        <>
+          <p role="status" className={scopePending ? undefined : 'sr-only'}>{scopePending ? 'Loading documents for this collection…' : 'Checking open proposals…'}</p>
+          <SlowRead onRetry={retryDocuments} />
+        </>
+      )}
+      {podScope && !scopePending && <p>Showing only proposals with a known target in this collection. Choose All collections for new documents and unavailable targets.</p>}
       {tab === 'all' && <p className="ks-muted">Accepted, declined and withdrawn proposals.</p>}
       {progress && <BatchProgressNote progress={progress} onRead={() => {
         setTab('accepted')
@@ -839,7 +887,7 @@ function Inbox({ requested }: { requested: string | null }) {
       }} />}
       <div className="ks-proposals__layout">
         <div className="ks-proposals__col">
-          {tab === 'open' && !shown.length && !more ? (
+          {scopePending ? null : tab === 'open' && !shown.length && !more ? (
             <div className="ks-empty-groups">
               <div><strong>Requests</strong><p>No requests waiting.</p></div>
               <div><strong>Suggestions</strong><p>No suggestions waiting.</p></div>
@@ -864,7 +912,7 @@ function Inbox({ requested }: { requested: string | null }) {
           ) : (
             <ProposalList proposals={shown} selectedId={selected?.id ?? null} uriOf={displayTarget} onSelect={setSelectedId} lintErrors={lintErrors} />
           )}
-          {more && <div className={moreError ? 'ks-notice ks-load-more' : undefined}
+          {more && !scopePending && <div className={moreError ? 'ks-notice ks-load-more' : undefined}
             data-tone={moreError ? 'danger' : undefined} role={moreError ? 'alert' : undefined}>
             {moreError && <div>
               <strong>Could not load more{moreError !== 'Request unavailable' && ' · ' + moreError}</strong>
@@ -879,13 +927,14 @@ function Inbox({ requested }: { requested: string | null }) {
           <ProposalDetail
             key={selected.id}
             proposal={selected}
+            lintErrors={lintErrors.get(selected.id) ?? null}
             targetUri={targetUri}
             targetTitle={selected.target_document_id ? byId?.get(selected.target_document_id)?.document.title : undefined}
             knownUris={index.status === 'ready' ? index.data.knownUris : new Set()}
             onConflict={() => { setSelectedId(selected.id); res.reload() }}
             onDecided={(p) => setSelectedId(p.id)}
           />
-        ) : (
+        ) : scopePending ? null : (
           <EmptyState className="ks-card" icon={selectedId ? <Search /> : <Pencil />}
             title={selectedId ? 'This proposal is unavailable' : tab === 'open' && !counts.open && !more ? 'No open proposals' : detailPrompt}
             description={selectedId ? 'It may be outside the results you can read.' : tab === 'open' && !counts.open && !more ? 'Open Accepted or Declined to see past decisions.' : null}>
@@ -899,6 +948,7 @@ function Inbox({ requested }: { requested: string | null }) {
 
 export function ProposalDetail({
   proposal: p,
+  lintErrors = null,
   targetUri,
   targetTitle,
   knownUris,
@@ -906,6 +956,7 @@ export function ProposalDetail({
   onConflict,
 }: {
   proposal: Proposal
+  lintErrors?: number | null
   targetUri?: string
   targetTitle?: string
   knownUris: ReadonlySet<string>
@@ -985,7 +1036,7 @@ export function ProposalDetail({
     p.status === 'open' && !conflict ? (
       <>
         {source.status === 'ready' && review.summary}
-        <DecisionPanel hold={review.special === 'Identical text' && !renameRequest(p) ? 'There is no change to approve.'
+        <DecisionPanel lintErrors={lintErrors} hold={review.special === 'Identical text' && !renameRequest(p) ? 'There is no change to approve.'
           : review.special && review.mode === 'unified' ? 'Review both versions side by side or in Preview before approval.' : undefined}
           readOnly={!!readOnly} newDocument={!p.target_document_id} title={p.title ?? targetTitle ?? (targetUri && documentName(targetUri)) ?? 'this proposal'} ready={source.status === 'ready'} busy={busy} onDecide={decide} />
       </>

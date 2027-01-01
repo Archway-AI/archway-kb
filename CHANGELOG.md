@@ -5,6 +5,15 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The **Closed** tab in Proposals replaces **All**. It lists accepted, declined and
+  withdrawn proposals.
+- Studio shows the selected collection during proposal review and distinguishes unchecked lint
+  from a clean result. You can retry a failed document list from the review screen.
+- Search tests restore the selected past question and move focus to the search field.
+  Recent events show UTC times and stack fields when the panel is narrow.
+
 ## [0.1.0] - 2026-12-31
 
 Initial Apache-2.0 open-source release of Archway Knowledge (`archway-kb`).

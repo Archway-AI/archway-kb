@@ -240,6 +240,7 @@
 
 /* PR-3C: Telemetry and gap mining */
 .ks-telemetry {
+  container: report / inline-size;
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -265,7 +266,7 @@
   gap: 1rem;
 }
 
-@media (max-width: 900px) {
+@container report (max-width: 40rem) {
   .ks-telemetry__grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -446,8 +447,37 @@
 .ks-telemetry__events .ks-table td { vertical-align: middle; padding-block: .75rem; }
 .ks-telemetry__events .ks-table th:nth-last-child(-n+2) { text-align: right; }
 .ks-telemetry tfoot .ks-telemetry__blockhead { align-items: center; }
-@media (max-width: 720px) {
+/* A replay can leave less room for the table than a phone, even on a tablet. */
+@container report (max-width: 40rem) {
+  .ks-telemetry .ks-stacked, .ks-telemetry .ks-stacked tbody,
   .ks-telemetry tfoot, .ks-telemetry tfoot tr, .ks-telemetry tfoot td { display: block; }
+  .ks-telemetry .ks-stacked thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ks-telemetry .ks-stacked tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: .75rem;
+    gap: .375rem;
+    border-bottom: 1px solid var(--ds-line);
+  }
+  .ks-telemetry .ks-stacked tbody td { min-width: 0; border: 0; padding: 0; }
+  .ks-telemetry .ks-stacked tbody td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .125rem .5rem;
+    text-align: right;
+  }
+  .ks-telemetry .ks-stacked [data-label]::before {
+    content: attr(data-label);
+    color: var(--ds-muted);
+    font-size: .8125rem;
+  }
 }
 .ks-telemetry__block > h2 { margin-bottom: .625rem; }
 .ks-telemetry__block.ks-card > h2, .ks-telemetry__blockhead:has(h2) {
