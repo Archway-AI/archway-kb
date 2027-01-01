@@ -62,21 +62,25 @@ Once `v0.1.1` or a later release tag is published on [GitHub Releases](https://g
 ```sh
 (
   set -eu
-  cd "$(mktemp -d)"
   tag=v0.1.1 # replace with a published release tag >= v0.1.1 from GitHub Releases
   target=aarch64-apple-darwin
   archive="archway-kb-${tag}-${target}.tar.gz"
   release="https://github.com/Archway-AI/archway-kb/releases/download/${tag}"
-  curl -fLO "${release}/${archive}"
-  curl -fLO "${release}/SHA256SUMS.txt"
-  awk -v f="$archive" '$2 == f {print; found=1} END {exit !found}' SHA256SUMS.txt > selected.sha256
-  shasum -a 256 -c selected.sha256
-  tar -xzf "$archive" archway-kb
-  mkdir -p "$HOME/.local/bin"
-  install -m 755 archway-kb "$HOME/.local/bin/archway-kb"
-)
-export PATH="$HOME/.local/bin:$PATH"
-archway-kb --version
+  workdir="$(mktemp -d)" &&
+  cd "$workdir" &&
+  curl -fLO "${release}/${archive}" &&
+  curl -fLO "${release}/SHA256SUMS.txt" &&
+  awk -v f="$archive" '$2 == f || $2 == "*" f {print; found=1} END {exit !found}' SHA256SUMS.txt > selected.sha256 &&
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -c selected.sha256
+  else
+    shasum -a 256 -c selected.sha256
+  fi &&
+  tar -xzf "$archive" archway-kb &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 archway-kb "$HOME/.local/bin/archway-kb" &&
+  "$HOME/.local/bin/archway-kb" --version
+) && export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Starting with `v0.1.1`, each release will also attach a standalone `archway-kb.rb` Homebrew formula that can be downloaded from the release and installed with `brew install --formula ./archway-kb.rb`.
@@ -228,7 +232,7 @@ A slug carries no meaning. Each pod has a `kind` that decides how it may link:
 
 The hub sets `kind` in `[pods.<slug>]`. Without one, `archway` is `primary`, `personal` and `personal-*` are `personal`, and every other pod is `shared`. A single-pod checkout is `primary` unless it sets a top-level `kind` (or is named `personal*`). In the Archway hub, `archway` cites `globex` and `northstar-cdp`, and neither of them may cite `archway` or each other. In a Globex hub with `kind = "primary"` on `globex` and `kind = "shared"` on `shopify-docs`, `globex` may cite `shopify-docs` and not the reverse.
 
-```sh
+```text
 archway-kb init [PATH] [--hub] [--slug s] [--git] [--set-default]
 archway-kb pod new <slug> <path> [--personal] [--attach]
 archway-kb connect claude|codex|cursor|generic [--write] [--out file]
