@@ -11,7 +11,7 @@ Studio uses the [archway.kb.v1 HTTP contract](../../packages/kb-contract/schema/
 | `/doc/<pod>/<lane>/<path>` | Document: properties, supersession banner, one rail with contents, typed backlinks, outbound edges and a 1-hop local graph |
 | `/new` | New document: pick pod, lane, type and folder, see the `pod://` URI, and file it as a proposal with no target |
 | `/graph`, `/graph?focus=<uri>` | Graph: the whole-vault link graph on a Canvas force layout, clustered and colored by pod, with pod, lane, edge-kind and orphan filters, search, and an inspector |
-| `/proposals` | Proposals: status tabs, a line diff of each proposal against the current source, Accept or Decline with one of the five decline codes, and Load more |
+| `/proposals` | [Review a proposal](#review-a-proposal) using status tabs, a line diff, **Approve change** or **Approve new document**, **Decline** with one of five reasons, and **Load more** |
 | `/health` | Health: saved hygiene queues plus orphans on `DsDataTable` (`/bases` redirects here) |
 | `/retrieval` | Retrieval: BM25, dense, RRF and rerank (unused by default: no reranker ships) per hit, exclusions, a pinned focus document and the `hydrate` context pack (`/debug` redirects here) |
 | `/pods` | Pods & settings: mounted pods with kind, origin and counts; for operators, re-index, attach and detach, plus copy-ready MCP snippets for Claude Code, Codex and Cursor |
@@ -32,6 +32,18 @@ Check the lint status beside the proposal and the approval control. **Lint not c
 means Studio has no result. The check needs the document list and a location for the
 proposed change. If the warning remains after the list loads, check whether the target
 document exists or the proposal specifies a location for a new document.
+
+If the document changed after filing, compare both versions before you decide.
+Applying the proposal can overwrite other edits. With decision access, choose
+**Approve change** for an existing document or **Approve new document** for a new one.
+To decline, choose **Decline** and select a reason.
+
+Approval records the decision. A person must still edit or create the Markdown file
+through the collection’s [usual Git review](../../ARCHITECTURE.md). The next index
+refresh picks up the reviewed change.
+
+In the [sample demo](#run), approval updates an existing sample document immediately.
+A person must still apply a new document. The demo leaves your Markdown files unchanged.
 
 ## Revisit a search
 
@@ -70,7 +82,7 @@ Studio calls only `/v1/kb/*`. The route handler `src/app/v1/kb/[...path]/route.t
 
 ## Contract
 
-Every request and response is parsed with the `@archwayai/kb-contract` Zod schemas (`src/kb/client.ts`). Edits and renames never write: they file `kb_propose_update` proposals, and the Rust engine applies them.
+Every request and response is parsed with the `@archwayai/kb-contract` Zod schemas (`src/kb/client.ts`). Studio files edits and renames as `kb_propose_update` proposals. [Approval](#review-a-proposal) alone does not edit or rename a Markdown file.
 
 Studio also uses `POST /v1/kb/proposals/{id}/decision` from the contract, and these routes that are not in it yet, listed in `KB_GAP_ROUTES` in `src/kb/gaps.ts`: `GET /v1/kb/graph`, `GET /v1/kb/pods`, `POST /v1/kb/pods/attach`, `POST /v1/kb/pods/detach`, `POST /v1/kb/index` and `GET /v1/kb/connect`. A server without one gets an explanatory state on that screen.
 
