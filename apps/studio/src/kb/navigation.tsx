@@ -110,17 +110,20 @@ function HostNextNavigation({ pathname, search, linkBase, children }: { pathname
 const FALLBACK: StudioNavigation = { pathname: '/', search: new URLSearchParams(), navigate: () => {}, href: joinBase(''), mode: 'next' }
 
 /** Outside a provider (unit tests that render one component) navigation is inert. */
-export function useStudioNavigation(): StudioNavigation {
+export function useStudioNavigation(onFollow?: () => void): StudioNavigation {
   const nav = useContext(NavigationContext) ?? FALLBACK
   return useMemo(
     () => ({
       ...nav,
       navigate: (path: string, opts?: NavigateOptions) => {
-        const go = () => nav.navigate(path, opts)
+        const go = () => {
+          onFollow?.()
+          nav.navigate(path, opts)
+        }
         if (opts?.replace || typeof window === 'undefined' || window.dispatchEvent(new CustomEvent('knowledge-leave', { cancelable: true, detail: go }))) go()
       },
     }),
-    [nav]
+    [nav, onFollow]
   )
 }
 
@@ -152,8 +155,13 @@ export function useStudioAnchor(): (path: string) => { href: string; onClick: (e
 }
 
 /** A link to a Studio path. Standalone it is next/link; embedded with a host navigate it calls the host. */
-export function StudioLink({ href, onClick, children, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; children?: ReactNode }) {
-  const nav = useStudioNavigation()
+export function StudioLink({ href, onClick, onFollow, children, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & {
+  href: string
+  /** Only when this tab follows the link and any draft guard allows it. */
+  onFollow?: () => void
+  children?: ReactNode
+}) {
+  const nav = useStudioNavigation(onFollow)
   const full = nav.href(href)
   if (nav.mode === 'host') {
     return (

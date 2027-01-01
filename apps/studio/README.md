@@ -1,6 +1,8 @@
 # Archway Knowledge Studio (`@archwayai/kb-studio`)
 
-Browser workspace over the `archway.kb.v1` HTTP contract (`packages/kb-contract/schema/openapi-kb-v1.json`). It replaces Obsidian for reading, retrieval debugging, hygiene queues and safe edits. Built on `@archwayai/ui` 0.13.2 (Warm Stone light, Obsidian dark) and `@archwayai/docs-ui` 1.3.0.
+Use Studio to read documents, review proposed edits and see what agents retrieved.
+Studio uses the [archway.kb.v1 HTTP contract](../../packages/kb-contract/schema/openapi-kb-v1.json),
+`@archwayai/ui` 0.15.0 and `@archwayai/docs-ui` 1.3.0.
 
 | Route | Screen |
 | --- | --- |
@@ -16,6 +18,27 @@ Browser workspace over the `archway.kb.v1` HTTP contract (`packages/kb-contract/
 | `/edit/<pod>/<lane>/<path>` | Safe Editor (CodeMirror 6, live schema lint) and Atomic Rename dry run |
 
 Press `⌘K` (or `/`) anywhere to search documents, sections and actions. `?` lists the other shortcuts. Studio follows the system theme until you pick light or dark; the choice is stored as `ks:theme`. A live event stream (`GET /v1/kb/events`) refreshes proposals and the index when anyone changes them.
+
+## Review a proposal
+
+Open **Proposals** and choose a collection to see changes to documents in that collection.
+Choose **All collections** to include new documents and proposals whose target cannot be found.
+If the document list fails to load, choose **Try again**. Studio keeps your selection and
+returns keyboard focus to the collection picker. Wait for the document list to load
+before relying on the counts.
+
+Check the lint status beside the proposal and the approval control. **Lint not checked**
+means Studio has no result yet. Read the proposed change and resolve any reported errors
+before approving it.
+
+## Revisit a search
+
+Open **Search tests** and choose **Past questions**. Under **Recent events**, select a
+question to inspect the sections returned at the time. Event times use UTC.
+
+Choose **Try this question** to return to **Results** with that question in the search
+field. This replaces any text you typed there without submitting. Results can change as
+the collection changes. Document reads and events with no question have no replay button.
 
 ### Surface rule
 

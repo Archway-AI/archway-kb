@@ -3,7 +3,7 @@
 import { Search } from 'lucide-react'
 import { calendarDate, DateField } from '../components/DateField.tsx'
 import { Checkbox, Disclosure } from '@archwayai/ui/ui'
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { z } from 'zod'
 import { CLEARANCES, INTENTS, type DebugSearchHit, type DebugSearchResponse, type Intent } from '@archwayai/kb-contract'
 import { Chip, LifecycleChip } from '../components/Chips.tsx'
@@ -134,6 +134,20 @@ export function RetrievalScreen() {
   const [draft, setDraft] = useState<{ for: string; text: string }>({ for: submitted.query, text: submitted.query })
   const query = draft.for === submitted.query ? draft.text : submitted.query
   const setQuery = (text: string) => setDraft({ for: submitted.query, text })
+  const queryInput = useRef<HTMLInputElement>(null)
+  const focusReplay = useRef(false)
+  const tryQuestion = (text: string) => {
+    // Replaying the same search must also replace an edit that was never submitted.
+    setDraft({ for: text.trim(), text })
+    setQuestion(text)
+    focusReplay.current = true
+  }
+  useEffect(() => {
+    if (tab === 'scores' && focusReplay.current) {
+      focusReplay.current = false
+      queryInput.current?.focus()
+    }
+  }, [tab])
   const [budget, setBudget] = useState(4000)
 
   const run = (next: Partial<Submitted>) => {
@@ -193,7 +207,7 @@ export function RetrievalScreen() {
       />
 
       {tab === 'telemetry' ? (
-        <TelemetryPanel window={telemetryWindow(url.window)} tool={url.tool} pod={podScope} onWindow={(w) => setUrl({ window: w })} onTool={(t) => setUrl({ tool: t || null })} />
+        <TelemetryPanel onTry={tryQuestion} window={telemetryWindow(url.window)} tool={url.tool} pod={podScope} onWindow={(w) => setUrl({ window: w })} onTool={(t) => setUrl({ tool: t || null })} />
       ) : (
         <>
           <form className="ks-debug__controls" onSubmit={onSubmit} role="search">
@@ -201,7 +215,7 @@ export function RetrievalScreen() {
               <label className="ks-debug__field">
                 <Search aria-hidden size={15} />
                 <span className="ks-visually-hidden">Query</span>
-                <input id="ks-debug-query" className="ks-input" type="search" autoComplete="off" value={query} placeholder="Ask what an agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="debug-query" />
+                <input ref={queryInput} id="ks-debug-query" className="ks-input" type="search" autoComplete="off" value={query} placeholder="Ask what an agent would ask…" onChange={(e) => setQuery(e.target.value)} data-testid="debug-query" />
               </label>
               {tab === 'pack' && (
                 <ToolbarSelect className="ks-room" aria-label="Room" value={String(budget)} onValueChange={value => setBudget(Number(value))}

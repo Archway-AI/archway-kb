@@ -1216,6 +1216,26 @@ async function telemetry(page: Page) {
   check('Try this question keeps the text out of the address', await retryQuestion.getAttribute('href') === '/retrieval', 'In-memory query')
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'hidden' })
+  const replay = page.getByTestId('telemetry-event').filter({ hasText: 'deploy checklist rollback' }).first()
+  const rowVisible = () => replay.evaluate(el => {
+    const bounds = el.getBoundingClientRect()
+    return bounds.top >= 56 && bounds.bottom <= innerHeight
+  })
+  await replay.and(page.locator(':focus')).waitFor()
+  check('Escape restores the visible question', await rowVisible() && await replay.evaluate(el => document.activeElement === el), 'Back to the selected question')
+  const field = page.getByTestId('debug-query')
+  for (const attempt of ['first', 'after editing']) {
+    await replay.click()
+    await panel.waitFor()
+    check(`Question stays beside its replay: ${attempt}`, await rowVisible(), 'Selected row in view')
+    await retryQuestion.press('Enter')
+    await field.and(page.locator(':focus')).waitFor()
+    check(`Try this question: ${attempt}`, await field.inputValue() === heading &&
+      await field.evaluate(el => document.activeElement === el) && !new URL(page.url()).searchParams.has('q'),
+      'The chosen question is in the focused search field only')
+    if (attempt === 'first') await field.fill('Unsubmitted edit')
+    await page.getByTestId('tab-telemetry').click()
+  }
   await page.getByTestId('deadwood-health').click()
   await page.waitForURL('**/health?queue=orphans')
   check('telemetry: deadwood opens Health', new URL(page.url()).search === '?queue=orphans', page.url())
@@ -1892,7 +1912,7 @@ async function reviewWarnings(_page: Page, browser: Browser) {
     })
     check('Removal count precedes the visible comparison', positions.height > 0 && !!positions.comparisonHeight && positions.top !== undefined && positions.bottom <= positions.top, JSON.stringify(positions))
     const archive = (await page.getByTestId('tab-all').innerText()).replace(/\s+/g, ' ').trim()
-    check('All decisions tab names and counts the entire archive', archive === 'All 3' && await page.getByTestId('tab-all').getAttribute('title') === 'All 3', archive)
+    check('Closed tab names and counts the entire archive', archive === 'Closed 3' && await page.getByTestId('tab-all').getAttribute('title') === 'Closed 3', archive)
     await page.route('**/v1/kb/proposals/*/decision', route => route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Already decided' } } }))
     await page.getByRole('button', { name: 'Review several' }).click()
     await page.getByTestId('accept-all-clean').first().click()
@@ -1922,7 +1942,7 @@ async function archivePages(page: Page) {
   try {
     await open(page, '/proposals', '[data-testid=proposal-item]')
     await page.getByTestId('tab-all').click()
-    check('All explains its three statuses', await page.getByText('Accepted, declined and withdrawn proposals.', { exact: true }).isVisible(), 'Archive')
+    check('Closed explains its three statuses', await page.getByText('Accepted, declined and withdrawn proposals.', { exact: true }).isVisible(), 'Archive')
     await page.getByTestId('proposals-load-more').click()
     await page.getByTestId('proposals-load-more').waitFor({ state: 'detached' })
     for (const status of ['open', 'accepted', 'declined', 'withdrawn', 'all']) {
@@ -1930,11 +1950,12 @@ async function archivePages(page: Page) {
       await tab.click()
       const rows = await page.getByTestId('proposal-item').evaluateAll(items => items.map(el => el.dataset.status).sort().join())
       const expected = status === 'all' ? 'accepted,declined,withdrawn' : status
+      const label = status === 'all' ? 'closed' : status
       const count = expected.split(',').length
       const visible = (await tab.innerText()).replace(/\s/g, '').toLowerCase()
       check('Complete tab matches rows ' + status, rows === expected &&
-        visible === (status === 'open' || status === 'all' ? status + count : status) &&
-        (await tab.getAttribute('aria-description'))?.toLowerCase() === status + ' ' + count, rows)
+        visible === (status === 'open' || status === 'all' ? label + count : label) &&
+        (await tab.getAttribute('aria-description'))?.toLowerCase() === label + ' ' + count, rows)
     }
   } finally {
     await page.unroute(path)

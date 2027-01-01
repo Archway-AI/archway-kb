@@ -634,7 +634,7 @@
 .ks-comparison-title, .ks-comparison-card strong { font-weight: 400; }
 .ks-proposal-preview .ks-md-preview :is(h1,h2,h3,h4) { color: var(--ds-foreground); }
 @media (max-width: 480px) {
-  .ks-proposal-filters [role=tablist] { flex-wrap: nowrap; gap: .5rem; overflow-x: auto; }
+  .ks-proposal-filters [role=tablist] { flex-wrap: wrap; height: auto; gap: .25rem .5rem; }
   .ks-proposal-filters [role=tab] { padding-inline: 0; font-size: .8125rem; gap: .2rem; white-space: nowrap; }
 }
 

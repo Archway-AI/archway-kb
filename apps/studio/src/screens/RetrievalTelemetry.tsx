@@ -4,10 +4,9 @@ import { LockKeyhole } from 'lucide-react'
 import { classifyActor } from '../kb/actors.ts'
 import { Disclosure, EmptyState } from '@archwayai/ui/ui'
 import { SidePanel } from '@archwayai/ui/ui'
-import { useEffect,useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { z } from 'zod'
 import type { KbRetrievalTelemetry } from '@archwayai/kb-contract'
-import { FiledTime } from '../components/FiledTime.tsx'
 import { ScopeSwitcher, ToolbarSelect } from '../components/StudioShell.tsx'
 import { ErrorState, Loading } from '../components/States.tsx'
 import { MetricStrip } from '@archwayai/ui/ui'
@@ -29,20 +28,37 @@ type Telemetry = z.infer<typeof KbRetrievalTelemetry>
 const toolNames: Record<string, string> = { kb_search: 'Search', kb_context: 'Context', kb_read: 'Read', debug_search: 'Search test' }
 type ReplayEvent = Telemetry['recent_events'][number]
 
+function TelemetryTime({ iso, showToday = false }: { iso: string; showToday?: boolean }) {
+  const date = new Date(iso)
+  if (!Number.isFinite(date.getTime())) return <>Not known</>
+  const now = new Date()
+  const utc = date.toISOString()
+  const label = showToday && utc.slice(0, 10) === now.toISOString().slice(0, 10)
+    ? `Today at ${utc.slice(11, 16)}`
+    : date.toLocaleString('en-GB', {
+        timeZone: 'UTC', day: 'numeric', month: 'short',
+        year: date.getUTCFullYear() === now.getUTCFullYear() ? undefined : 'numeric',
+        hour: '2-digit', minute: '2-digit',
+      })
+  return <time dateTime={iso} title={utc}>{label}</time>
+}
+
 export function TelemetryPanel({
   window,
   tool,
   pod,
   onWindow,
   onTool,
+  onTry,
 }: {
   window: TelemetryWindow
   tool: string
   pod: string | null
   onWindow: (w: TelemetryWindow) => void
   onTool: (t: string) => void
+  onTry: (question: string) => void
 }) {
-  const { client,setQuestions,setWritingQuestion,setQuestion } = useKb()
+  const { client,setQuestions,setWritingQuestion } = useKb()
   const [now] = useState(() => Date.now())
   const since = telemetrySince(window, now)
   const data = useAsync(() => client.retrievalTelemetry({ since, pod, tool }), JSON.stringify({ since, pod, tool }))
@@ -89,7 +105,7 @@ export function TelemetryPanel({
       <Stats t={t} onRetry={data.status === 'error' ? data.reload : undefined} />
       {data.status === 'loading' ? <Loading onRetry={data.reload} label="Reading the retrieval log…" /> : null}
       {data.status === 'error' && <Replay events={[]} unavailable />}
-      {t ? <TelemetryBlocks tWindow={window} onTry={setQuestion} onWrite={setWritingQuestion} t={t} /> : null}
+      {t ? <TelemetryBlocks tWindow={window} onTry={onTry} onWrite={setWritingQuestion} t={t} /> : null}
     </div>
   )
 }
@@ -154,7 +170,7 @@ function ZeroHits({ rows, onWrite }: { onWrite?: ((q: string) => void) | undefin
                   <td>{r.query}</td>
                   <td data-label="Times" className="ks-num">{r.count.toLocaleString()}</td>
                   <td data-label="Asked by" className="ks-num">{r.principals.toLocaleString()}</td>
-                  <td data-label="Last asked" className="ks-dim"><FiledTime short iso={r.last_at} /></td>
+                  <td data-label="Last asked" className="ks-dim"><TelemetryTime iso={r.last_at} /></td>
                   <td>
                     <StudioLink href="/new?question=1" onClick={() => onWrite?.(r.query)} className="ks-btn" data-testid="telemetry-new-doc">
                       Write answer
@@ -213,7 +229,7 @@ function Deadwood({ rows, tWindow }: { tWindow: TelemetryWindow; rows: Telemetry
             <StudioLink href={docHref(d.uri)} data-testid="deadwood-doc">
               {d.title}
             </StudioLink>
-            <span className="ks-dim">Changed <FiledTime short iso={d.updated_at} /></span>
+            <span className="ks-dim">Changed <TelemetryTime iso={d.updated_at} /></span>
           </li>
         ))}
       </ol>
@@ -226,6 +242,13 @@ function Replay({ events, onTry, unavailable }: { unavailable?: boolean; onTry?:
   const [selected, setSelected] = useState<string | null>(null)
   const [shown, setShown] = useState(7)
   const event = events.find((e) => e.id === selected) ?? null
+  const eventId = event?.id
+  const opener = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    // Opening the panel moves Recent events above the other reports. Closing restores their order.
+    opener.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
+    if (!eventId) opener.current = null
+  }, [eventId])
   return (
     <section className="ks-telemetry__block ks-telemetry__events" aria-label="Recent questions" data-testid="telemetry-replay">
       {!unavailable && <h2>Recent events</h2>}
@@ -237,12 +260,15 @@ function Replay({ events, onTry, unavailable }: { unavailable?: boolean; onTry?:
               {events.slice(0, shown).map((e) => (
                 <tr key={e.id} aria-selected={e.id === selected} data-testid="telemetry-event-row">
                   <td>
-                    <button type="button" className="ks-linkbtn" onClick={() => setSelected(e.id === selected ? null : e.id)} data-testid="telemetry-event">
+                    <button type="button" className="ks-linkbtn" onClick={(click) => {
+                      opener.current = click.currentTarget
+                      setSelected(e.id === selected ? null : e.id)
+                    }} data-testid="telemetry-event">
                       {e.query || 'Not known'}
                     </button>
                   </td>
                   <td data-label="Asked by">{classifyActor(e.principal).name}</td>
-                  <td data-label="When" className="ks-dim"><FiledTime short iso={e.at} /></td>
+              <td data-label="When" className="ks-dim"><TelemetryTime iso={e.at} /></td>
                   <td data-label="Tool">{toolNames[e.tool] ?? e.tool}</td>
                   <td data-label="Results" title="Visible sections"  className="ks-num">{e.sections.length.toLocaleString()}</td>
                   <td data-label="Time" className="ks-num">{e.latency_ms.toLocaleString()} ms</td>
@@ -259,7 +285,7 @@ function Replay({ events, onTry, unavailable }: { unavailable?: boolean; onTry?:
         </div>
       {event ? <SidePanel recordKey={event.id} title={`What ${classifyActor(event.principal).name} got`}
         footer={onTry && event.tool !== 'kb_read' && event.query.trim() ? (
-          <StudioLink className="ks-btn ks-btn--primary" href="/retrieval" onClick={() => onTry(event.query)}>Try this question</StudioLink>
+          <StudioLink className="ks-btn ks-btn--primary" href="/retrieval" onFollow={() => onTry(event.query)}>Try this question</StudioLink>
         ) : null}
         onClose={() => setSelected(null)}>
         <ReplayPanel event={event} />
@@ -270,7 +296,6 @@ function Replay({ events, onTry, unavailable }: { unavailable?: boolean; onTry?:
 
 export function ReplayPanel({ event, onClose }: { event: ReplayEvent; onClose?: () => void }) {
   const note = resolvedNote(event)
-  const today = event.at.slice(0, 10) === new Date().toISOString().slice(0, 10)
   const extra = event.sections.length - 5
   const renderSections = (sections: ReplayEvent['sections']) => (
     <ol className="ks-replay__sections">
@@ -296,13 +321,13 @@ export function ReplayPanel({ event, onClose }: { event: ReplayEvent; onClose?: 
       </div>
       {event.hit_count ? <>
         <p className="ks-dim">
-          {today ? `Today at ${event.at.slice(11, 16)}` : <FiledTime short iso={event.at} />} UTC, {event.hit_count} {event.hit_count === 1 ? 'section' : 'sections'} in {event.latency_ms} ms
+          <TelemetryTime iso={event.at} showToday /> UTC, {event.hit_count} {event.hit_count === 1 ? 'section' : 'sections'} in {event.latency_ms} ms
         </p>
         {event.sections.length > 0 && renderSections(event.sections.slice(0, 5))}
         {extra > 0 && <p className="ks-dim">And {extra} more section{extra === 1 ? '' : 's'}.</p>}
         {note && <p className="ks-muted" data-testid="replay-note">{note}</p>}
       </> : <>
-        <p className="ks-dim">{classifyActor(event.principal).name} · <FiledTime short iso={event.at} /> UTC · {toolNames[event.tool] ?? event.tool}</p>
+        <p className="ks-dim">{classifyActor(event.principal).name} · <TelemetryTime iso={event.at} /> UTC · {toolNames[event.tool] ?? event.tool}</p>
         <dl><dt>Sections</dt><dd>{event.hit_count ?? 'Not known'}</dd><dt>Time</dt><dd>{event.latency_ms} ms</dd></dl>
         {event.hit_count === 0 && <p className="ks-dim">No sections were returned for this question.</p>}
       </>}

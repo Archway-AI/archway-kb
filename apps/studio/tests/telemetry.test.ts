@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { KbRetrievalTelemetry } from '@archwayai/kb-contract'
 import { createFixtureHandler } from '../fixture/server.ts'
 import { KbHttpError, createKbClient } from '../src/kb/client.ts'
@@ -84,6 +84,32 @@ describe('GET /v1/kb/telemetry/retrieval (fixture)', () => {
     const e = await old.retrievalTelemetry().catch((x: unknown) => x)
     expect(e).toBeInstanceOf(KbHttpError)
     expect((e as KbHttpError).code).toBe('gap_route_missing')
+  })
+
+  it('shows UTC across the report and replay at the new year boundary', async () => {
+    const t = await client().retrievalTelemetry({ since: WEEK })
+    const previous = '2026-12-31T23:45:00Z'
+    const event = { ...t.recent_events[0], at: previous, hit_count: 1 }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2027-01-01T01:00:00Z'))
+      const report = renderToStaticMarkup(createElement(TelemetryBlocks, { t: {
+        ...t,
+        recent_events: [event],
+        zero_hit_queries: [{ ...t.zero_hit_queries[0], last_at: previous }],
+        deadwood: [{ uri: 'pod://acme/law/example.md', title: 'Example', updated_at: previous }],
+      } }))
+      expect(report.match(/31 Dec 2026, 23:45/g)).toHaveLength(3)
+      const replay = (at: string, hits: number) => renderToStaticMarkup(createElement(ReplayPanel, {
+        event: { ...event, at, hit_count: hits },
+      })).replace(/<[^>]+>/g, '')
+      expect(replay(previous, 1)).toContain('31 Dec 2026, 23:45 UTC')
+      const sameDay = '2026-12-31T18:30:00-06:00'
+      expect(replay(sameDay, 1)).toContain('Today at 00:30 UTC')
+      expect(replay(sameDay, 0)).toContain('1 Jan, 00:30 UTC')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('renders gap mining: New document, doc links, Open in Health and replay', async () => {
