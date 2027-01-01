@@ -29,7 +29,51 @@ Apache-2.0 · Single binary, zero infrastructure · Works offline (BM25 lexical 
 - **pnpm 10** (`corepack enable` picks up the pinned version from `package.json`).
 - **Git**, for incremental indexing and for `init --git`.
 
-Node and pnpm are only needed for the codemods and Studio. The `archway-kb` binary needs only Rust to build.
+Prebuilt `archway-kb` binaries need no Rust toolchain, Node.js, or model weights. Rust is only needed to build from source, and Node and pnpm are only needed for the codemods and Studio.
+
+---
+
+## Install
+
+Choose one method to install the `archway-kb` binary. Prebuilt binaries work offline without a Rust toolchain, Node.js, or model weights.
+
+### Prebuilt release binary
+
+Download the archive for your platform from [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases): `aarch64-apple-darwin` (Apple Silicon macOS), `x86_64-unknown-linux-gnu` (Intel or AMD Linux), or `aarch64-unknown-linux-gnu` (Arm Linux). Linux archives require glibc 2.36 or later (Debian 12+ or Ubuntu 24.04+).
+
+Replace `tag` and `target` with the release version and platform you need, then verify the archive against `SHA256SUMS.txt` before extracting it.
+
+```sh
+(
+  set -eu
+  cd "$(mktemp -d)"
+  tag=v0.1.0
+  target=aarch64-apple-darwin
+  archive="archway-kb-${tag}-${target}.tar.gz"
+  release="https://github.com/Archway-AI/archway-kb/releases/download/${tag}"
+  curl -fLO "${release}/${archive}"
+  curl -fLO "${release}/SHA256SUMS.txt"
+  awk -v f="$archive" '$2 == f {print; found=1} END {exit !found}' SHA256SUMS.txt > selected.sha256
+  shasum -a 256 -c selected.sha256
+  tar -xzf "$archive" archway-kb
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 archway-kb "$HOME/.local/bin/archway-kb"
+)
+export PATH="$HOME/.local/bin:$PATH"
+archway-kb --version
+```
+
+Each release also attaches a standalone `archway-kb.rb` Homebrew formula. Download `archway-kb.rb` from the release and install it with `brew install --formula ./archway-kb.rb`.
+
+### From source with Cargo
+
+Install from a source checkout with Rust 1.89 or newer:
+
+```sh
+git clone https://github.com/Archway-AI/archway-kb && cd archway-kb
+cargo install --path crates/kb-cli --locked
+archway-kb --version
+```
 
 ---
 
