@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "kb-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "clap",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "kb-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pulldown-cmark",
  "rayon",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "kb-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "kb-store-sqlite"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jsonschema",
  "kb-core",
