@@ -29,25 +29,41 @@ Apache-2.0 · Single binary, zero infrastructure · Works offline (BM25 lexical 
 - **pnpm 10** (`corepack enable` picks up the pinned version from `package.json`).
 - **Git**, for incremental indexing and for `init --git`.
 
-Prebuilt `archway-kb` binaries need no Rust toolchain, Node.js, or model weights. Rust is only needed to build from source, and Node and pnpm are only needed for the codemods and Studio.
+Building `archway-kb` from source requires Rust 1.89 or newer. Node and pnpm are only needed for the codemods and Studio. Prebuilt release binaries (planned starting with `v0.1.1`) will need no Rust toolchain, Node.js, or model weights.
 
 ---
 
 ## Install
 
-Choose one method to install the `archway-kb` binary. Prebuilt binaries work offline without a Rust toolchain, Node.js, or model weights.
+### From source with Cargo (available now)
 
-### Prebuilt release binary
+Install from a source checkout with Rust 1.89 or newer:
 
-Download the archive for your platform from [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases): `aarch64-apple-darwin` (Apple Silicon macOS), `x86_64-unknown-linux-gnu` (Intel or AMD Linux), or `aarch64-unknown-linux-gnu` (Arm Linux). Linux archives require glibc 2.36 or later (Debian 12+ or Ubuntu 24.04+).
+```sh
+git clone https://github.com/Archway-AI/archway-kb && cd archway-kb
+cargo install --path crates/kb-cli --locked
+archway-kb --version
+```
 
-Replace `tag` and `target` with the release version and platform you need, then verify the archive against `SHA256SUMS.txt` before extracting it.
+Or compile the release binary in place without installing to `~/.cargo/bin`:
+
+```sh
+git clone https://github.com/Archway-AI/archway-kb && cd archway-kb
+cargo build --release --locked -p kb-cli
+./target/release/archway-kb --version
+```
+
+### Prebuilt release binaries (upcoming, starting with `v0.1.1`)
+
+The `v0.1.0` tag predates [`.github/workflows/release.yml`](.github/workflows/release.yml) and has no prebuilt binary assets attached on [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases). Starting with the upcoming `v0.1.1` release once tagged, each GitHub Release will publish verified archives for `aarch64-apple-darwin` (Apple Silicon macOS), `x86_64-unknown-linux-gnu` (Intel or AMD Linux), and `aarch64-unknown-linux-gnu` (Arm Linux; Linux archives require glibc 2.36 or later, Debian 12+ or Ubuntu 24.04+), alongside `SHA256SUMS.txt` and a standalone `archway-kb.rb` Homebrew formula.
+
+Once `v0.1.1` or a later release tag is published on [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases), replace `tag` and `target` with the published release tag and platform, then verify the archive against `SHA256SUMS.txt` before extracting it:
 
 ```sh
 (
   set -eu
   cd "$(mktemp -d)"
-  tag=v0.1.0
+  tag=v0.1.1 # replace with a published release tag >= v0.1.1 from GitHub Releases
   target=aarch64-apple-darwin
   archive="archway-kb-${tag}-${target}.tar.gz"
   release="https://github.com/Archway-AI/archway-kb/releases/download/${tag}"
@@ -63,17 +79,7 @@ export PATH="$HOME/.local/bin:$PATH"
 archway-kb --version
 ```
 
-Each release also attaches a standalone `archway-kb.rb` Homebrew formula. Download `archway-kb.rb` from the release and install it with `brew install --formula ./archway-kb.rb`.
-
-### From source with Cargo
-
-Install from a source checkout with Rust 1.89 or newer:
-
-```sh
-git clone https://github.com/Archway-AI/archway-kb && cd archway-kb
-cargo install --path crates/kb-cli --locked
-archway-kb --version
-```
+Starting with `v0.1.1`, each release will also attach a standalone `archway-kb.rb` Homebrew formula that can be downloaded from the release and installed with `brew install --formula ./archway-kb.rb`.
 
 ---
 
