@@ -25,11 +25,13 @@ Open **Proposals** and choose a collection to see changes to documents in that c
 Choose **All collections** to include new documents and proposals whose target cannot be found.
 If the document list fails to load, choose **Try again**. Studio keeps your selection and
 returns keyboard focus to the collection picker. Wait for the document list to load
-before relying on the counts.
+before relying on the counts. For accepted, declined and withdrawn proposals, choose
+**Closed**. This tab was previously called **All**.
 
 Check the lint status beside the proposal and the approval control. **Lint not checked**
-means Studio has no result yet. Read the proposed change and resolve any reported errors
-before approving it.
+means Studio has no result. The check needs the document list and a location for the
+proposed change. If the warning remains after the list loads, check whether the target
+document exists or the proposal specifies a location for a new document.
 
 ## Revisit a search
 

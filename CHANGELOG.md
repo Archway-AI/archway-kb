@@ -7,6 +7,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The **Closed** tab in Proposals replaces **All**. It lists accepted, declined and
+  withdrawn proposals.
 - Studio shows the selected collection during proposal review and distinguishes unchecked lint
   from a clean result. You can retry a failed document list from the review screen.
 - Search tests restore the selected past question and move focus to the search field.
