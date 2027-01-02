@@ -29,13 +29,13 @@ Apache-2.0 · Single binary, zero infrastructure · Works offline (BM25 lexical 
 - **pnpm 10** (`corepack enable` picks up the pinned version from `package.json`).
 - **Git**, for incremental indexing and for `init --git`.
 
-Building `archway-kb` from source requires Rust 1.89 or newer. Node and pnpm are only needed for the codemods and Studio. Prebuilt release binaries (planned starting with `v0.1.1`) will need no Rust toolchain, Node.js, or model weights.
+Building `archway-kb` from source requires Rust 1.89 or newer. Node and pnpm are only needed for the codemods and Studio. Prebuilt release binaries (`v0.1.1` and later) need no Rust toolchain, Node.js, or model weights.
 
 ---
 
 ## Install
 
-### From source with Cargo (available now)
+### From source with Cargo
 
 Install from a source checkout with Rust 1.89 or newer:
 
@@ -53,23 +53,24 @@ cargo build --release --locked -p kb-cli
 ./target/release/archway-kb --version
 ```
 
-### Prebuilt release binaries (upcoming, starting with `v0.1.1`)
+### Prebuilt release binaries (`v0.1.1` and later)
 
-The `v0.1.0` tag predates [`.github/workflows/release.yml`](.github/workflows/release.yml) and has no prebuilt binary assets attached on [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases). Starting with the upcoming `v0.1.1` release once tagged, each GitHub Release will publish verified archives for `aarch64-apple-darwin` (Apple Silicon macOS), `x86_64-unknown-linux-gnu` (Intel or AMD Linux), and `aarch64-unknown-linux-gnu` (Arm Linux; Linux archives require glibc 2.36 or later, Debian 12+ or Ubuntu 24.04+), alongside `SHA256SUMS.txt` and a standalone `archway-kb.rb` Homebrew formula.
+Verified prebuilt archives are published on [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases/tag/v0.1.1) starting with `v0.1.1` (the earlier `v0.1.0` tag predates [`.github/workflows/release.yml`](.github/workflows/release.yml) and has no binary assets). Each release attaches archives for `aarch64-apple-darwin` (Apple Silicon macOS), `x86_64-unknown-linux-gnu` (Intel or AMD Linux), and `aarch64-unknown-linux-gnu` (Arm Linux; Linux archives require glibc 2.36 or later, Debian 12+ or Ubuntu 24.04+), alongside `SHA256SUMS.txt` and a standalone `archway-kb.rb` Homebrew formula.
 
-Once `v0.1.1` or a later release tag is published on [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases), replace `tag` and `target` with the published release tag and platform, then verify the archive against `SHA256SUMS.txt` before extracting it:
+Set `target` to your platform (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, or `aarch64-unknown-linux-gnu`), then download, verify against `SHA256SUMS.txt`, and install `v0.1.1`:
 
 ```sh
 (
   set -eu
-  tag=v0.1.1 # replace with a published release tag >= v0.1.1 from GitHub Releases
+  tag=v0.1.1
   target=aarch64-apple-darwin
   archive="archway-kb-${tag}-${target}.tar.gz"
   release="https://github.com/Archway-AI/archway-kb/releases/download/${tag}"
   workdir="$(mktemp -d)" &&
+  trap 'rm -rf "$workdir"' EXIT &&
   cd "$workdir" &&
-  curl -fLO "${release}/${archive}" &&
-  curl -fLO "${release}/SHA256SUMS.txt" &&
+  curl -fsSLO "${release}/${archive}" &&
+  curl -fsSLO "${release}/SHA256SUMS.txt" &&
   awk -v f="$archive" '$2 == f || $2 == "*" f {print; found=1} END {exit !found}' SHA256SUMS.txt > selected.sha256 &&
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum -c selected.sha256
@@ -83,7 +84,7 @@ Once `v0.1.1` or a later release tag is published on [GitHub Releases](https://g
 ) && export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Starting with `v0.1.1`, each release will also attach a standalone `archway-kb.rb` Homebrew formula that can be downloaded from the release and installed with `brew install --formula ./archway-kb.rb`.
+Each release from `v0.1.1` onward also attaches a standalone `archway-kb.rb` Homebrew formula on [GitHub Releases](https://github.com/Archway-AI/archway-kb/releases/tag/v0.1.1) that you can download and install with `brew install --formula ./archway-kb.rb`.
 
 ---
 
