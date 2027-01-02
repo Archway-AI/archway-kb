@@ -9,22 +9,20 @@
   },
   "postCreateCommand": "pnpm install --frozen-lockfile && cargo install --path crates/kb-cli --locked",
   "forwardPorts": [
-    7317,
-    4110,
-    4111
+    4110
   ],
   "portsAttributes": {
-    "7317": {
-      "label": "Archway KB HTTP API",
-      "onAutoForward": "notify"
-    },
     "4110": {
       "label": "Knowledge Studio",
-      "onAutoForward": "openPreview"
+      "onAutoForward": "openBrowser"
+    },
+    "7317": {
+      "label": "Archway KB HTTP API (loopback via Studio /v1/kb proxy)",
+      "onAutoForward": "ignore"
     },
     "4111": {
-      "label": "Knowledge Studio Demo Fixture",
-      "onAutoForward": "silent"
+      "label": "Knowledge Studio Demo Fixture (loopback)",
+      "onAutoForward": "ignore"
     }
   },
   "customizations": {
