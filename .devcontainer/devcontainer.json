@@ -1,0 +1,38 @@
+{
+  "name": "Archway Knowledge (archway-kb)",
+  "image": "mcr.microsoft.com/devcontainers/rust:1-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24",
+      "pnpmVersion": "10.17.1"
+    }
+  },
+  "postCreateCommand": "pnpm install --frozen-lockfile && cargo install --path crates/kb-cli --locked",
+  "forwardPorts": [
+    7317,
+    4110,
+    4111
+  ],
+  "portsAttributes": {
+    "7317": {
+      "label": "Archway KB HTTP API",
+      "onAutoForward": "notify"
+    },
+    "4110": {
+      "label": "Knowledge Studio",
+      "onAutoForward": "openPreview"
+    },
+    "4111": {
+      "label": "Knowledge Studio Demo Fixture",
+      "onAutoForward": "silent"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "dbaeumer.vscode-eslint"
+      ]
+    }
+  }
+}
